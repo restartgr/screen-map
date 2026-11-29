@@ -22,9 +22,9 @@ const SMUI = (() => {
       unresolved: (n) => `行き先の画面が見つからなかったリンク ${n} 件（外部サイトや削除済み画面の可能性）`,
       next: '画面遷移マップを見る →',
       steps: 'フォルダを読み込むと画面同士のつながりが表示されます。推定された遷移を確認・修正してから出力してください。作業は JSON で保存できます。',
-      mapHint: '左から画面を選ぶと、前後の画面と操作が見えます。⚠ はコードからの推定です。実際の動作を確認したら「確認済み」にしてください。',
+      mapHint: '左から画面を選ぶと、前後の画面と操作が見えます。「要確認」はコードからの推定です。実際の動作を確認したら「確認済み」にしてください。',
       advanced: 'モジュール・画面をまとめて編集', treePreview: '全体の遷移ツリーを見る',
-      verify: '確認済み', inferred: 'コードから推定',
+      verify: '確認済み', inferred: 'コードから推定', pending: 'コード推定・要確認',
       aiNote: 'AI は任意です。⚠ の遷移は未確認のため、図でも点線として区別してください。コードは自動送信されません。',
       save: '作業を保存', saved: '保存しました',
       cId: 'ID', cMod: 'モジュール名', cKind: '種類', cLang: '言語', cCount: '画面数', cDeps: '依存先', cInc: '対象', cDesc: '説明（業務上の意味など）',
@@ -61,9 +61,9 @@ const SMUI = (() => {
       unresolved: (n) => `有 ${n} 个链接找不到目标画面（可能是外部网站或已删除的画面）`,
       next: '查看页面跳转图 →',
       steps: '读取文件夹后直接查看页面之间的关联。请核对并修正自动推断的跳转，再导出文档。进度可以保存为 JSON。',
-      mapHint: '从左侧选择页面，就能看到来源、去向和触发操作。⚠ 表示代码推断；核对实际行为后可标记“已确认”。',
+      mapHint: '从左侧选择页面，就能看到来源、去向和触发操作。“待核对”表示代码推断；核对实际行为后可标记“已确认”。',
       advanced: '批量编辑模块和页面', treePreview: '查看完整跳转树',
-      verify: '已确认', inferred: '代码推断',
+      verify: '已确认', inferred: '代码推断', pending: '代码推断 · 待核对',
       aiNote: '大模型是可选的。⚠ 跳转尚未核对，生成图时应以虚线区分。工具不会自动发送代码。',
       save: '保存进度', saved: '已保存',
       cId: 'ID', cMod: '模块名', cKind: '种类', cLang: '语言', cCount: '画面数', cDeps: '依赖', cInc: '包含', cDesc: '说明（业务含义等）',
@@ -375,7 +375,7 @@ const SMUI = (() => {
       const sourceCards = ins.length ? ins.map((o) => h('div', { class: 'relation-card' },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
         h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ', SMReport.opText(o.e, lang) || (o.e.auto ? x.inferred : x.manual),
-          o.e.auto && !o.e.verified ? h('span', { class: 'unverified', title: x.inferred }, ' ⚠') : null))) : [h('p', { class: 'muted' }, x.none)];
+          o.e.auto && !o.e.verified ? h('span', { class: 'review-badge' }, x.pending) : null))) : [h('p', { class: 'muted' }, x.none)];
       const targetCards = outs.length ? outs.map((o) => h('div', { class: 'relation-card' },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
         h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ',
@@ -384,7 +384,7 @@ const SMUI = (() => {
         h('div', { class: 'relation-actions' },
           h('label', {}, h('input', { type: 'checkbox', checked: !!o.e.verified,
             onchange: (ev) => { o.e.verified = ev.target.checked; touch(); fillList(); fillDetail(); } }), ' ' + x.verify),
-          o.e.auto && !o.e.verified ? h('span', { class: 'unverified' }, '⚠ ' + x.inferred) : null,
+          o.e.auto && !o.e.verified ? h('span', { class: 'review-badge' }, x.pending) : null,
           h('button', { class: 'x', title: x.remove, onclick: () => { S.edges = S.edges.filter((e) => e !== o.e); touch(); fillList(); fillDetail(); } }, '×')))) : [h('p', { class: 'muted' }, x.none)];
       detail.replaceChildren(
         h('div', { class: 'relation-grid' },
