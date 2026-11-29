@@ -1,0 +1,2 @@
+<%@ Master Language="VB" CodeFile="Site.master.vb" Inherits="SiteMaster" %>
+<html><body><a href="~/Menu.aspx">メニュー</a><asp:HyperLink runat="server" NavigateUrl="~/Order/List.aspx" /></body></html>

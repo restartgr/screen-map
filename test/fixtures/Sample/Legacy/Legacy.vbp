@@ -1,0 +1,5 @@
+Type=Exe
+Form=frmLogin.frm
+Form=frmMain.frm
+Startup="frmLogin"
+Name="LegacyApp"

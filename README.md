@@ -1,0 +1,50 @@
+# screen-map — 画面遷移 説明書メーカー
+
+老旧日本系统（VB6 / VB.NET / C# WinForms / ASP.NET WebForms）的「模块关系・画面一览・画面跳转」整理工具。
+单个 HTML 文件，用 Chrome / Edge 双击打开即可，不联网、不调用大模型，代码只在本机读取。
+
+## 交付
+
+- 交付文件：`dist/screen-map.html`（可作为 Gmail 附件发送）
+- 修改源码后重新生成：`node build.mjs`
+
+## 用法
+
+1. 双击 `screen-map.html` → 「プロジェクトのフォルダを選ぶ」→ 选择有 .sln 的文件夹
+2. ②〜④：修改模块名、画面名、说明；增删跳转；取消不需要的模块和画面
+3. 中途可以点「作業を保存」，保存成 .json，下次用「保存した作業ファイルを開く」继续
+4. ⑥：导出 Markdown，交给 ChatGPT / Claude 生成 Mermaid 图
+   - 需要保密时打开「名前を ID に置き換える」，AI 生成的图再用「名前に戻す」把名称换回来
+
+## 能识别的内容
+
+| 种类 | 画面名 | 跳转 | 起点 |
+|---|---|---|---|
+| VB.NET / C# WinForms | `Me.Text` / `this.Text`，`lblTitle.Text` | `New FrmX`、`FrmX.Show/ShowDialog`、`My.Forms.FrmX`、`ShowForm(Of FrmX)` | `MainForm`、`StartupObject`、`Application.Run` |
+| VB6 | `.frm` 的 `Caption` | `frmX.Show`、`Load frmX` | `.vbp` 的 `Startup` |
+| ASP.NET WebForms | `Title=`、`<title>`、`Page.Title`、`lblTitle` | 代码和标记里的 `*.aspx`、URL 常量、用户控件、母版页菜单 | `loginUrl` / `defaultUrl` / `Default.aspx` |
+| 模块 | `.sln` / `.vbproj` / `.csproj` / `.vbp` / Web 站点 | `ProjectReference`、对自家 DLL 的 `Reference` | |
+
+每条跳转都会写出**操作方式**（不出现函数名、控件名）：
+
+| 操作 | 文档里的写法（日语 / 中文） | 判断依据 |
+|---|---|---|
+| 按钮 | ボタン「受注一覧」 / 按钮「受注一覧」 | Button 的 Click，按钮上的文字取自 Designer / Caption / Text |
+| 链接 | リンク「顧客検索」 / 链接「顧客検索」 | `<a>`、HyperLink、LinkButton、LinkLabel |
+| 菜单 | メニュー「顧客管理」 / 菜单「顧客管理」 | ToolStripMenuItem、VB6 Menu、asp:MenuItem |
+| 功能键 | F5 キー / F5 键 | KeyDown 里的 `Keys.F5` / `vbKeyF5` |
+| 列表 | 一覧の行を選択 / 选择列表中的一行 | DataGridView 双击、GridView RowCommand 等 |
+| 自动 | 画面を開くと自動で / 打开画面时自动 | Form_Load、Page_Load |
+| 其他 | 処理の中で / 处理过程中 | 找不到对应的用户操作时 |
+
+自动识别的写法可以在「④ 遷移」里直接改。
+
+识别不到的：画面名或跳转目标存在数据库 / 配置文件里、用反射或字符串动态打开画面、MVC 路由。这些需要在工具里手动补充。
+
+## 测试
+
+```bash
+node test/run.mjs test/fixtures/Sample          # 树状图
+node test/run.mjs test/fixtures/Sample --md     # Markdown
+node test/stress.mjs                            # 500 画面 / 每个文件约 200KB
+```

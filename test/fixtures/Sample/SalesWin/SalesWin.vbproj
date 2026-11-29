@@ -1,0 +1,2 @@
+<Project ToolsVersion="4.0"><PropertyGroup><OutputType>WinExe</OutputType><AssemblyName>SalesWin</AssemblyName></PropertyGroup>
+<ItemGroup><ProjectReference Include="..\Common\Common.vbproj"><Name>Common</Name></ProjectReference></ItemGroup></Project>

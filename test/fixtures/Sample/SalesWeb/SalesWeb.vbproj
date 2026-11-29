@@ -1,0 +1,2 @@
+<Project><PropertyGroup><ProjectTypeGuids>{349c5851-65df-11da-9384-00065b846f21};{F184B08F-C81C-45F6-A57F-5ABD9991F28F}</ProjectTypeGuids><OutputType>Library</OutputType></PropertyGroup>
+<ItemGroup><Reference Include="Common, Version=1.0.0.0, Culture=neutral"><HintPath>..\lib\Common.dll</HintPath></Reference><Reference Include="System.Web" /></ItemGroup></Project>

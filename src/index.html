@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- No network: block every request except in-page data / blob downloads -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'">
+<title>画面遷移 説明書メーカー</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #fff; --text: #1f2328; --muted: #6a737d; --line: #d8dde3;
+  --accent: #2557d6; --accent-soft: #e8eefc; --ok: #1a7f37; --warn: #9a6700; --off: #f0f1f3;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.6 "Segoe UI", "Yu Gothic UI", Meiryo, "Hiragino Sans", "Microsoft YaHei", sans-serif; }
+header { display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 18px; margin: 0; }
+#privacy { color: var(--ok); font-size: 12px; padding: 2px 10px; border: 1px solid #b7dfc1; border-radius: 12px; background: #eefaf1; }
+.spacer { flex: 1; }
+nav#tabs { display: flex; gap: 4px; padding: 12px 24px 0; flex-wrap: wrap; }
+.tab { border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0; background: #eceef1; padding: 8px 16px; }
+.tab.on { background: var(--panel); font-weight: 600; color: var(--accent); }
+main { padding: 0 24px 40px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 0 8px 8px 8px; padding: 20px; }
+button { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.big { padding: 12px 22px; font-size: 16px; }
+button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+input, select, textarea { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+input[type=checkbox] { width: 16px; height: 16px; vertical-align: middle; }
+input.wide, select.wide { width: 100%; }
+input.guess { background: #fff8e6; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.filters { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.filters input[type=search] { width: 280px; }
+.lead { font-size: 15px; margin-top: 0; }
+.hint { color: var(--muted); margin: 6px 0; }
+.warn { color: var(--warn); }
+.ok { color: var(--ok); font-weight: 600; }
+.status { font-weight: 600; min-height: 1.6em; }
+.result { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 8px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: #f3f5f7; position: sticky; top: 0; font-weight: 600; white-space: nowrap; z-index: 1; }
+td input:not([type=checkbox]) { width: 100%; min-width: 160px; }
+td.id, .id { font-family: Consolas, Menlo, monospace; color: var(--accent); white-space: nowrap; }
+td.num { text-align: right; }
+td.center { text-align: center; }
+tr.off td { background: var(--off); color: var(--muted); }
+.path { color: var(--muted); font-size: 12px; word-break: break-all; }
+.tag { display: inline-block; margin-left: 6px; padding: 0 6px; font-size: 11px; border-radius: 8px; background: #fff1d6; color: var(--warn); }
+.split { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 16px; }
+.list { max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.item { display: flex; width: 100%; text-align: left; border: none; border-bottom: 1px solid var(--line); border-radius: 0; gap: 6px; align-items: baseline; }
+.item.on { background: var(--accent-soft); }
+.item .count { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.detail h3 { margin: 0; }
+.detail h4 { margin: 18px 0 6px; }
+.chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.chips li { border: 1px solid var(--line); border-radius: 14px; padding: 2px 4px 2px 12px; display: flex; align-items: center; gap: 4px; background: #fafbfc; }
+.chips li:not(:has(button)) { padding-right: 12px; }
+.chips a, .ops a { color: var(--text); text-decoration: none; }
+.ops { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.ops li { display: flex; align-items: center; gap: 8px; }
+.ops input.op { width: 220px; flex: 0 0 auto; }
+.ops a { white-space: nowrap; }
+.ops .arrow { color: var(--muted); }
+.chips a:hover, .ops a:hover { color: var(--accent); }
+button.x { border: none; padding: 0 6px; color: var(--muted); background: transparent; font-size: 16px; line-height: 1; }
+button.x:hover { color: #cf222e; }
+pre.tree { background: #f6f8fa; border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; overflow: auto;
+  font: 13px/1.5 Consolas, "MS Gothic", Menlo, monospace; }
+section h3 { margin: 18px 0 6px; font-size: 15px; }
+textarea.md { width: 100%; height: 55vh; font: 12px/1.5 Consolas, "MS Gothic", Menlo, monospace; }
+textarea.restore { width: 100%; height: 160px; margin-top: 8px; font: 12px/1.5 Consolas, Menlo, monospace; }
+details { margin-top: 16px; }
+summary { cursor: pointer; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="app-title"></h1>
+  <span id="privacy"></span>
+  <span class="spacer"></span>
+  <button id="save-btn" disabled></button>
+  <button id="lang-ja">日本語</button>
+  <button id="lang-zh">中文</button>
+</header>
+<nav id="tabs"></nav>
+<main id="view"></main>
+<!--INLINE-->
+</body>
+</html>

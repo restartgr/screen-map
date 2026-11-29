@@ -1,0 +1,811 @@
+/*
+ * SMCore — reads project files (already decoded to text) and extracts
+ * modules, screens and screen-to-screen transitions.
+ * Supports VB6, VB.NET / C# WinForms and ASP.NET WebForms.
+ * Pure functions only: no DOM, no network. Runs in the browser and in Node (tests).
+ */
+const SMCore = (() => {
+  // ---- file selection ----
+  const SKIP_DIRS = /(^|\/)(bin|obj|packages|node_modules|\.git|\.svn|\.vs|TestResults|_ReSharper[^/]*|_UpgradeReport_Files)(\/|$)/i;
+  const WANTED_EXT = /\.(sln|vbproj|csproj|vbp|frm|bas|cls|ctl|vb|cs|aspx|ascx|master|config|myapp)$/i;
+
+  function isWanted(path) {
+    return WANTED_EXT.test(path) && !SKIP_DIRS.test(path);
+  }
+
+  // Decode bytes: BOM first, then strict UTF-8, otherwise Shift_JIS (old Japanese systems).
+  function decode(bytes) {
+    if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return { text: new TextDecoder('utf-8').decode(bytes.subarray(3)), enc: 'utf-8' };
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) return { text: new TextDecoder('utf-16le').decode(bytes.subarray(2)), enc: 'utf-16' };
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) return { text: new TextDecoder('utf-16be').decode(bytes.subarray(2)), enc: 'utf-16' };
+    try {
+      return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), enc: 'utf-8' };
+    } catch {
+      return { text: new TextDecoder('shift_jis').decode(bytes), enc: 'shift_jis' };
+    }
+  }
+
+  // ---- path helpers (all paths use "/" and are compared lower-case, like Windows) ----
+  const norm = (p) => p.replace(/\\/g, '/');
+  const dirname = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+  const basename = (p) => p.slice(p.lastIndexOf('/') + 1);
+  const stem = (p) => basename(p).replace(/\.[^.]+$/, '');
+  const ext = (p) => (basename(p).match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
+  function join(dir, rel) {
+    const parts = (dir ? dir.split('/') : []).concat(norm(rel).split('/'));
+    const out = [];
+    for (const s of parts) {
+      if (s === '' || s === '.') continue;
+      if (s === '..') out.pop();
+      else out.push(s);
+    }
+    return out.join('/');
+  }
+  const lastSeg = (name) => name.slice(name.lastIndexOf('.') + 1);
+
+  // ---- comment stripping (keeps string literals intact) ----
+  function stripVB(text) {
+    return text
+      .split(/\r?\n/)
+      .map((line) => {
+        if (/^\s*Rem\b/i.test(line)) return '';
+        let inStr = false;
+        for (let i = 0; i < line.length; i++) {
+          const c = line[i];
+          if (c === '"') inStr = !inStr;
+          else if (c === "'" && !inStr) return line.slice(0, i);
+        }
+        return line;
+      })
+      .join('\n');
+  }
+
+  function stripCS(text) {
+    let out = '';
+    let i = 0;
+    while (i < text.length) {
+      const c = text[i];
+      const n = text[i + 1];
+      if (c === '/' && n === '/') {
+        while (i < text.length && text[i] !== '\n') i++;
+      } else if (c === '/' && n === '*') {
+        i = text.indexOf('*/', i + 2);
+        if (i < 0) break;
+        i += 2;
+      } else if (c === '"' || c === "'") {
+        // copy string / char literal as is
+        const q = c;
+        const verbatim = q === '"' && text[i - 1] === '@';
+        out += c;
+        i++;
+        while (i < text.length) {
+          const d = text[i];
+          out += d;
+          i++;
+          if (verbatim) {
+            if (d === '"' && text[i] === '"') { out += '"'; i++; continue; }
+            if (d === '"') break;
+          } else {
+            if (d === '\\') { out += text[i] || ''; i++; continue; }
+            if (d === q || d === '\n') break;
+          }
+        }
+      } else {
+        out += c;
+        i++;
+      }
+    }
+    return out;
+  }
+
+  const stripMarkup = (text) => text.replace(/<!--[\s\S]*?-->/g, '').replace(/<%--[\s\S]*?--%>/g, '');
+
+  function cleanCode(path, text) {
+    const e = ext(path);
+    if (e === 'cs') return stripCS(text);
+    if (['vb', 'frm', 'bas', 'cls', 'ctl'].includes(e)) return stripVB(text);
+    if (['aspx', 'ascx', 'master'].includes(e)) return stripMarkup(text);
+    return text;
+  }
+
+  const allMatches = (re, text) => Array.from(text.matchAll(re));
+
+  // Identifiers that may point to another form, e.g. "New FrmOrder", "FrmOrder.Show()", "ShowForm(Of FrmOrder)".
+  function formRefs(code) {
+    code = code.replace(/"(?:[^"\\\n]|\\.)*"/g, '""'); // text inside strings is not a transition
+    const names = new Set();
+    const pats = [
+      /\bNew\s+([\w.]+)/gi,
+      /\b([\w.]+)\s*\.\s*(?:Show|ShowDialog)\b/gi,
+      /\bMy\.Forms\.(\w+)/gi,
+      /\b(?:GetType|typeof)\s*\(\s*([\w.]+)\s*\)/gi,
+      /\(\s*Of\s+([\w.]+)\s*\)/gi,
+      /<\s*([\w.]+)\s*>\s*\(/g,
+      /^\s*Load\s+(\w+)\s*$/gim, // VB6
+    ];
+    for (const re of pats) for (const m of allMatches(re, code)) names.add(lastSeg(m[1]).toLowerCase());
+    return names;
+  }
+
+  // "xxx.aspx" tokens in markup / code (not "xxx.aspx.vb").
+  const ASPX_TOKEN = /([\w~./\-%]*[\w\-%]+\.aspx)(?![\w.]*\w)/gi;
+  const TILDE_TOKEN = /["'](~\/[\w\-./]*)/g;
+  function aspxTokens(text) {
+    return [...allMatches(ASPX_TOKEN, text).map((m) => m[1]), ...allMatches(TILDE_TOKEN, text).map((m) => m[1]).filter((u) => !/\.\w+$/.test(u))];
+  }
+
+  const DEFAULT_TITLES = /^(untitled page|無題のページ|page sans titre)$/i;
+  const attr = (tag, name) => {
+    const m = tag.match(new RegExp('\\b' + name + '\\s*=\\s*"([^"]*)"', 'i'));
+    return m ? m[1] : null;
+  };
+  const clean = (s) => s.replace(/\s+/g, ' ').trim();
+  // "受注(&O)" / "&Order" -> "受注" / "Order"
+  const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+  const caption = (s) => clean(String(s || '').replace(/""/g, '"').replace(/\(&\w\)/g, '').replace(/&(?=\w)(?!(?:amp|lt|gt|quot|apos|nbsp|#39);)/g, '')
+    .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, (m, k) => ENTITIES[k]));
+
+  // ---- triggers: which user operation leads to a transition ----
+  // trigger = {type: button|link|menu|list|key|load|other, label}
+
+  // Split VB code into procedures. Handles "Handles btnX.Click" and line continuations.
+  function vbProcs(code) {
+    const lines = code.replace(/[ \t]_[ \t]*\r?\n/g, ' ').split(/\r?\n/);
+    const procs = [];
+    const outside = [];
+    let cur = null;
+    for (const line of lines) {
+      const m = !cur && line.match(/^\s*(?:(?:Private|Public|Protected|Friend|Shared|Overrides|Overridable|Overloads|Async|Static|Shadows)\s+)*(?:Sub|Function)\s+(\w+)/i);
+      if (m && !/^\s*(?:Declare|Delegate)\b/i.test(line)) {
+        const hs = (line.match(/\bHandles\s+(.+)$/i) || [, ''])[1];
+        cur = { name: m[1], handles: hs ? hs.split(',').map((x) => x.trim().split('.')).filter((p) => p.length >= 2).map((p) => ({ ctrl: p[p.length - 2], event: p[p.length - 1] })) : [], body: [] };
+        continue;
+      }
+      if (cur && /^\s*End\s+(?:Sub|Function)\b/i.test(line)) {
+        procs.push({ ...cur, body: cur.body.join('\n') });
+        cur = null;
+        continue;
+      }
+      (cur ? cur.body : outside).push(line);
+    }
+    return { procs, outside: outside.join('\n') };
+  }
+
+  const CS_KEYWORDS = new Set(['if', 'for', 'foreach', 'while', 'switch', 'catch', 'using', 'lock', 'fixed', 'return', 'new', 'else', 'do', 'try', 'checked', 'unchecked', 'nameof', 'typeof', 'sizeof', 'base', 'this']);
+  function csProcs(code) {
+    const procs = [];
+    const re = /\b(\w+)\s*\([^;{}()]*(?:\([^()]*\)[^;{}()]*)*\)\s*(?::\s*(?:base|this)\s*\([^)]*\)\s*)?\{/g;
+    let outside = '';
+    let last = 0;
+    let m;
+    while ((m = re.exec(code))) {
+      if (CS_KEYWORDS.has(m[1])) continue;
+      let depth = 1;
+      let i = m.index + m[0].length;
+      while (i < code.length && depth) {
+        if (code[i] === '{') depth++;
+        else if (code[i] === '}') depth--;
+        i++;
+      }
+      outside += code.slice(last, m.index);
+      procs.push({ name: m[1], handles: [], body: code.slice(m.index + m[0].length, i - 1) });
+      last = i;
+      re.lastIndex = i;
+    }
+    return { procs, outside: outside + code.slice(last) };
+  }
+
+  const procsOf = (f) => (ext(f.path) === 'cs' ? csProcs(f.code) : vbProcs(f.code));
+
+  // method -> [{ctrl, event}] from "AddHandler btnX.Click, AddressOf Foo" / "btnX.Click += new EventHandler(Foo)"
+  function eventWiring(code, map) {
+    for (const m of allMatches(/AddHandler\s+(?:Me\.)?(\w+)\.(\w+)\s*,\s*AddressOf\s+(?:Me\.)?(\w+)/gi, code)) push(map, m[3], { ctrl: m[1], event: m[2] });
+    for (const m of allMatches(/(?:this\.)?(\w+)\.(\w+)\s*\+=\s*(?:new\s+[\w.]+\s*\(\s*)?(?:this\.)?(\w+)\s*\)?\s*;/g, code)) push(map, m[3], { ctrl: m[1], event: m[2] });
+  }
+  function push(map, key, v) {
+    const k = key.toLowerCase();
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(v);
+  }
+
+  // controls on a WinForms form: name -> {type, label}
+  function winControls(texts, map = new Map()) {
+    for (const t of texts) {
+      for (const m of allMatches(/\b(?:Friend|Private|Public|Protected|Dim)\s+(?:WithEvents\s+)?(\w+)\s+As\s+(?:New\s+)?([\w.]+)/gi, t)) setCtl(map, m[1], { type: m[2] });
+      for (const m of allMatches(/\b(?:private|internal|public|protected)\s+(?:readonly\s+)?([\w.]+)\s+(\w+)\s*;/g, t)) setCtl(map, m[2], { type: m[1] });
+      for (const m of allMatches(/\b(?:Me|this)\.(\w+)\.Text\s*=\s*"((?:[^"\\\n]|\\.|"")*)"/gi, t)) setCtl(map, m[1], { label: caption(m[2]) });
+    }
+    return map;
+  }
+  // controls on a VB6 form: "Begin VB.CommandButton cmdOK ... Caption = "OK""
+  function vb6Controls(text, map = new Map()) {
+    for (const m of allMatches(/Begin\s+(\w+)\.(\w+)\s+(\w+)\s*\r?\n((?:(?!\s*(?:Begin|End)\b)[^\n]*\n)*)/gi, text)) {
+      const cap = m[4].match(/^\s*Caption\s*=\s*"((?:[^"]|"")*)"/im);
+      setCtl(map, m[3], { type: m[2], label: cap ? caption(cap[1]) : '' });
+    }
+    return map;
+  }
+  function setCtl(map, name, v) {
+    const k = name.toLowerCase();
+    const cur = map.get(k) || {};
+    map.set(k, { type: v.type || cur.type || '', label: v.label || cur.label || '' });
+  }
+
+  const SELF = new Set(['mybase', 'me', 'page', 'form', 'this', 'usercontrol', 'mdiform']);
+  function classifyEvent(h, controls, body, selfName) {
+    const ev = (h.event || '').toLowerCase();
+    const cn = (h.ctrl || '').toLowerCase();
+    if (SELF.has(cn) || cn === (selfName || '').toLowerCase()) {
+      if (ev.startsWith('key')) return { type: 'key', label: fkeys(body) };
+      if (/^(load|shown|activated|initialize|init|prerender|loadcomplete|preload)$/.test(ev)) return { type: 'load', label: '' };
+      return { type: 'other', label: '' };
+    }
+    const ctl = controls.get(cn) || {};
+    const ty = (ctl.type || '').toLowerCase().split('.').pop();
+    let type = 'other';
+    if (/menu|treenode/.test(ty) || /^(mnu|menu|tsmi)/.test(cn)) type = 'menu';
+    else if (/link/.test(ty) || /^(lnk|link)/.test(cn)) type = 'link';
+    else if (/button/.test(ty) || /^(btn|cmd|button)/.test(cn)) type = 'button';
+    else if (/grid|listview|listbox|treeview|datalist|repeater|flex/.test(ty) || /^(dgv|grd|grid|lst|lv|tv)/.test(cn)
+      || /doubleclick|cellclick|rowcommand|itemcommand|selectedindexchanged/.test(ev)) type = 'list';
+    else if (ev.startsWith('key')) return { type: 'key', label: fkeys(body) };
+    return { type, label: ctl.label || '' };
+  }
+  const fkeys = (body) => [...new Set(allMatches(/\b(?:Keys\.|vbKey)(F\d{1,2})\b/gi, body).map((m) => m[1].toUpperCase()))].join('・');
+
+  // Triggers of one procedure: own event, else the event handlers that call it (one level), else "other".
+  function procTriggers(proc, procs, ctx) {
+    const own = handlersOf(proc, ctx);
+    if (own.length) return own.map((h) => classifyEvent(h, ctx.controls, proc.body, ctx.selfName));
+    const callRe = new RegExp('\\b' + proc.name + '\\b', 'i');
+    const callers = procs.filter((p) => p !== proc && callRe.test(p.body) && handlersOf(p, ctx).length);
+    if (callers.length) return callers.flatMap((p) => handlersOf(p, ctx).map((h) => classifyEvent(h, ctx.controls, p.body, ctx.selfName)));
+    return [{ type: 'other', label: '' }];
+  }
+  function handlersOf(proc, ctx) {
+    if (proc.handles.length) return proc.handles;
+    const wired = ctx.wiring.get(proc.name.toLowerCase());
+    if (wired) return wired;
+    const m = proc.name.match(/^(\w+)_([A-Za-z]+)$/); // btnOrder_Click, Form_Load, Page_Load
+    return m ? [{ ctrl: m[1], event: m[2] }] : [];
+  }
+
+  // Links written in markup, with what the user operates: <a>, asp:HyperLink, asp:Button PostBackUrl, asp:MenuItem ...
+  function markupLinks(markup) {
+    const out = [];
+    let rest = markup.replace(/<%@[\s\S]*?%>/g, '');
+    for (const m of allMatches(/<([A-Za-z][\w:]*)\b([^>]*)>/g, rest)) {
+      const toks = aspxTokens(m[2]);
+      if (!toks.length) continue;
+      const tn = m[1].toLowerCase();
+      const inputType = (attr(m[2], 'type') || '').toLowerCase();
+      let type = 'other';
+      if (tn === 'a' || tn === 'asp:hyperlink' || tn === 'asp:linkbutton') type = 'link';
+      else if (tn === 'asp:button' || tn === 'asp:imagebutton' || tn === 'button' || (tn === 'input' && /button|submit|image/.test(inputType))) type = 'button';
+      else if (tn === 'asp:menuitem' || tn === 'asp:treenode' || tn === 'sitemapnode') type = 'menu';
+      let label = attr(m[2], 'Text') || attr(m[2], 'value') || attr(m[2], 'title') || attr(m[2], 'alt') || '';
+      if (!label && !m[2].trim().endsWith('/')) {
+        const end = rest.toLowerCase().indexOf('</' + tn, m.index + m[0].length);
+        if (end > 0 && end - m.index < 600) {
+          const inner = rest.slice(m.index + m[0].length, end);
+          if (!inner.includes('<%')) label = inner.replace(/<[^>]*>/g, ' ');
+        }
+      }
+      for (const raw of toks) out.push({ raw, trig: { type, label: caption(label) } });
+    }
+    rest = rest.replace(/<([A-Za-z][\w:]*)\b[^>]*>/g, (tag) => (aspxTokens(tag).length ? '' : tag));
+    for (const raw of aspxTokens(rest)) out.push({ raw, trig: { type: 'other', label: '' } }); // scripts, inline code
+    return out;
+  }
+
+  // ASP.NET server controls: ID -> {type, label}; method -> [{ctrl, event}] from OnClick="..." etc.
+  function aspControls(markup, controls, wiring) {
+    for (const m of allMatches(/<([A-Za-z][\w:]*)\b([^>]*)>/g, markup)) {
+      const id = attr(m[2], 'ID');
+      if (!id) continue;
+      let type = m[1].split(':').pop();
+      const it = attr(m[2], 'type');
+      if (m[1].toLowerCase() === 'input' && it) type = it + 'button';
+      setCtl(controls, id, { type, label: caption(attr(m[2], 'Text') || attr(m[2], 'value') || '') });
+      for (const ev of allMatches(/\bOn(?!Client)(\w+)\s*=\s*"(\w+)"/gi, m[2])) push(wiring, ev[2], { ctrl: id, event: ev[1].replace(/^server/i, '') });
+    }
+  }
+
+  // ---- main ----
+  /**
+   * @param files [{path, text}] paths relative to the selected folder
+   * @returns {modules, screens, edges, masters, unresolved}
+   */
+  function analyze(files) {
+    files = files.filter((f) => isWanted(f.path)).map((f) => ({ path: norm(f.path), text: f.text, code: cleanCode(f.path, f.text) }));
+    const byLower = new Map(files.map((f) => [f.path.toLowerCase(), f]));
+    const ofExt = (...es) => files.filter((f) => es.includes(ext(f.path)));
+
+    // 1. Modules: .vbproj / .csproj / .vbp, plus ASP.NET "web site" folders (web.config without a project file)
+    const modules = new Map(); // key -> module
+    const moduleByDir = new Map(); // lower dir -> module key
+    function addModule(m) {
+      if (moduleByDir.has(m.dir.toLowerCase())) return modules.get(moduleByDir.get(m.dir.toLowerCase()));
+      modules.set(m.key, m);
+      moduleByDir.set(m.dir.toLowerCase(), m.key);
+      return m;
+    }
+    const newModule = (key, dir, name, lang) => ({
+      key, dir, name, lang, kind: '', solutions: [], deps: new Set(), assembly: name,
+      startup: null, refsRaw: [], projRefsRaw: [], outputType: '',
+    });
+
+    for (const f of ofExt('vbproj', 'csproj')) {
+      const m = newModule(f.path, dirname(f.path), stem(f.path), ext(f.path) === 'vbproj' ? 'VB.NET' : 'C#');
+      const t = f.text;
+      m.assembly = (t.match(/<AssemblyName>([^<]+)</i) || [, m.name])[1].trim();
+      m.outputType = (t.match(/<OutputType>([^<]+)</i) || [, ''])[1].trim().toLowerCase();
+      m.startup = (t.match(/<StartupObject>([^<]+)</i) || [, null])[1];
+      m.projRefsRaw = allMatches(/<ProjectReference\s+Include="([^"]+)"/gi, t).map((x) => x[1]);
+      m.refsRaw = allMatches(/<Reference\s+Include="([^",]+)/gi, t).map((x) => x[1].trim());
+      m.isWebProject = /349c5851-65df-11da-9384-00065b846f21/i.test(t) || /Microsoft\.NET\.Sdk\.Web/i.test(t);
+      addModule(m);
+    }
+    for (const f of ofExt('vbp')) {
+      const m = newModule(f.path, dirname(f.path), (f.text.match(/^Name="([^"]+)"/m) || [, stem(f.path)])[1], 'VB6');
+      m.outputType = ((f.text.match(/^Type=(\w+)/m) || [, ''])[1] || '').toLowerCase();
+      const st = f.text.match(/^Startup="([^"]+)"/m);
+      m.startup = st ? st[1] : null;
+      addModule(m);
+    }
+    // My Project/Application.myapp: <MainForm>
+    for (const f of ofExt('myapp')) {
+      const mf = f.text.match(/<MainForm>([^<]+)</i);
+      const projDir = dirname(dirname(f.path)).toLowerCase();
+      const key = moduleByDir.get(projDir);
+      if (mf && key && !modules.get(key).startup) modules.get(key).startup = mf[1];
+    }
+    const webConfigs = files.filter((f) => basename(f.path).toLowerCase() === 'web.config');
+    for (const f of webConfigs) {
+      const dir = dirname(f.path);
+      let d = dir.toLowerCase();
+      let covered = false;
+      while (true) {
+        if (moduleByDir.has(d)) { covered = true; break; }
+        if (!d) break;
+        d = dirname(d);
+      }
+      if (!covered) {
+        const m = newModule('site:' + dir, dir, basename(dir) || 'WebSite', '');
+        m.isWebProject = true;
+        addModule(m);
+      }
+    }
+
+    function moduleOf(path) {
+      let d = dirname(path).toLowerCase();
+      while (true) {
+        if (moduleByDir.has(d)) return moduleByDir.get(d);
+        if (!d) break;
+        d = dirname(d);
+      }
+      // outside any project: group by top-level folder
+      const top = path.split('/')[0];
+      const key = 'dir:' + top;
+      if (!modules.has(key)) modules.set(key, newModule(key, top, top, ''));
+      return key;
+    }
+
+    // web.config per directory -> web root, login / default pages
+    const webRootOf = (path) => {
+      let d = dirname(path);
+      while (true) {
+        if (byLower.has((d ? d + '/' : '') + 'web.config')) return d;
+        if (!d) break;
+        d = dirname(d);
+      }
+      return modules.get(moduleOf(path)).dir;
+    };
+
+    // Solutions
+    for (const f of ofExt('sln')) {
+      const slnDir = dirname(f.path);
+      for (const m of allMatches(/Project\("\{[^}]+\}"\)\s*=\s*"([^"]+)",\s*"([^"]+)"/g, f.text)) {
+        const p = join(slnDir, m[2]);
+        const key = /proj$|\.vbp$/i.test(p) ? (byLower.has(p.toLowerCase()) ? byLower.get(p.toLowerCase()).path : null) : moduleByDir.get(p.replace(/\/$/, '').toLowerCase());
+        if (key && modules.has(key)) modules.get(key).solutions.push(stem(f.path));
+      }
+    }
+
+    // 2. Classes (VB.NET / C#) -> base class, files
+    const classes = new Map(); // "modkey::lowername" -> {name, base, files:Set, module}
+    const classesByName = new Map(); // lowername -> [cls]
+    function cls(name, module) {
+      const k = module + '::' + name.toLowerCase();
+      if (!classes.has(k)) {
+        const c = { name, base: null, files: new Set(), module };
+        classes.set(k, c);
+        if (!classesByName.has(name.toLowerCase())) classesByName.set(name.toLowerCase(), []);
+        classesByName.get(name.toLowerCase()).push(c);
+      }
+      return classes.get(k);
+    }
+    for (const f of ofExt('vb', 'cs')) {
+      if (/\.(aspx|ascx|master)\.(vb|cs)$/i.test(f.path)) continue; // code-behind handled with pages
+      const mod = moduleOf(f.path);
+      if (ext(f.path) === 'vb') {
+        for (const m of allMatches(/(?<!End\s+)\b(?:Class|Module)\s+(\w+)/gi, f.code)) cls(m[1], mod).files.add(f);
+        for (const m of allMatches(/(?<!End\s+)\bClass\s+(\w+)[^\n]*\n\s*Inherits\s+([\w.]+)/gi, f.code)) cls(m[1], mod).base = m[2];
+      } else {
+        for (const m of allMatches(/\bclass\s+(\w+)/g, f.code)) cls(m[1], mod).files.add(f);
+        for (const m of allMatches(/\bclass\s+(\w+)(?:<[^>]*>)?\s*:\s*([\w.]+)/g, f.code)) cls(m[1], mod).base = m[2];
+      }
+    }
+    const findClass = (name, module) => {
+      const list = classesByName.get(lastSeg(name).toLowerCase()) || [];
+      return list.find((c) => c.module === module) || (list.length === 1 ? list[0] : null);
+    };
+    const formCache = new Map();
+    function isForm(c, seen = new Set()) {
+      if (formCache.has(c)) return formCache.get(c);
+      if (!c.base || seen.has(c)) return false;
+      seen.add(c);
+      const b = lastSeg(c.base).toLowerCase();
+      let r = b === 'form';
+      if (!r) {
+        const bc = findClass(c.base, c.module);
+        r = bc ? isForm(bc, seen) : false;
+      }
+      formCache.set(c, r);
+      return r;
+    }
+
+    // 3. Screens
+    const screens = new Map(); // key -> screen
+    const newScreen = (key, kind, program, module) => ({
+      key, kind, program, module, name: '', titleFound: false, entry: false, base: false, include: true, desc: '', file: '',
+    });
+
+    // 3a. WinForms (VB.NET / C#)
+    const formByModName = new Map(); // "mod::lower" -> screen key
+    for (const c of classes.values()) {
+      if (!isForm(c)) continue;
+      const files = [...c.files];
+      const s = newScreen('form:' + c.module + '::' + c.name, 'winforms', c.name, c.module);
+      s.file = (files.find((f) => !/\.designer\./i.test(f.path)) || files[0]).path;
+      s.srcFiles = files;
+      const raw = files.map((f) => f.text).join('\n');
+      let t = raw.match(/\bMe\.Text\s*=\s*"((?:[^"]|"")+)"/i) || raw.match(/\bthis\.Text\s*=\s*"((?:[^"\\]|\\.)+)"/);
+      if (!t) t = raw.match(/\b(?=\w*(?:lbl|label))(?=\w*(?:title|midashi))\w+\.Text\s*=\s*"((?:[^"]|"")+)"/i);
+      if (t) { s.name = clean(t[1].replace(/""/g, '"')); s.titleFound = true; }
+      screens.set(s.key, s);
+      formByModName.set(c.module + '::' + c.name.toLowerCase(), s.key);
+      const bc = c.base && findClass(c.base, c.module);
+      if (bc && isForm(bc)) s.baseKey = 'form:' + bc.module + '::' + bc.name;
+    }
+    for (const s of screens.values()) if (s.baseKey && screens.has(s.baseKey)) {
+      const b = screens.get(s.baseKey);
+      b.base = true;
+      b.include = false;
+    }
+
+    // 3b. VB6 forms
+    for (const f of ofExt('frm')) {
+      const name = (f.text.match(/Attribute\s+VB_Name\s*=\s*"([^"]+)"/i) || [, stem(f.path)])[1];
+      const mod = moduleOf(f.path);
+      const s = newScreen('vb6:' + mod + '::' + name, 'vb6', name, mod);
+      s.file = f.path;
+      const head = f.text.split(/\n\s+Begin\s/)[0];
+      const cap = head.match(/^\s*Caption\s*=\s*"((?:[^"]|"")*)"/im);
+      if (cap && cap[1].trim()) { s.name = clean(cap[1].replace(/""/g, '"')); s.titleFound = true; }
+      s.srcFiles = [f];
+      screens.set(s.key, s);
+      formByModName.set(mod + '::' + name.toLowerCase(), s.key);
+    }
+
+    // 3c. ASP.NET WebForms pages
+    const codeBehind = (f) => {
+      const tag = (f.text.match(/<%@\s*(?:Page|Control|Master)[^%]*%>/i) || [''])[0];
+      const cf = attr(tag, 'CodeFile') || attr(tag, 'CodeBehind');
+      const cands = [cf && join(dirname(f.path), cf), f.path + '.vb', f.path + '.cs'].filter(Boolean);
+      for (const c of cands) if (byLower.has(c.toLowerCase())) return byLower.get(c.toLowerCase());
+      return null;
+    };
+    const pageText = new Map(); // aspx/ascx/master path -> {markup, code, raw}
+    for (const f of ofExt('aspx', 'ascx', 'master')) {
+      const cb = codeBehind(f);
+      pageText.set(f.path, { f, cb, all: f.code + '\n' + (cb ? cb.code : '') });
+    }
+    for (const f of ofExt('aspx')) {
+      const mod = moduleOf(f.path);
+      const s = newScreen('page:' + f.path, 'aspx', basename(f.path), mod);
+      s.file = f.path;
+      const { cb } = pageText.get(f.path);
+      const tag = (f.text.match(/<%@\s*Page[^%]*%>/i) || [''])[0];
+      let name = attr(tag, 'Title');
+      if (!name) { const t = f.text.match(/<title>\s*([^<]*?)\s*<\/title>/i); if (t && t[1] && !t[1].includes('<%')) name = t[1]; }
+      if (!name && cb) { const t = cb.text.match(/\b(?:Page|Me|this)\.Title\s*=\s*"((?:[^"]|"")+)"/i); if (t) name = t[1]; }
+      if (!name) {
+        for (const lab of allMatches(/<asp:Label\b[^>]*>/gi, f.text)) {
+          const id = attr(lab[0], 'ID') || '';
+          const txt = attr(lab[0], 'Text');
+          if (/title|midashi/i.test(id) && txt) { name = txt; break; }
+        }
+      }
+      if (name && clean(name) && !DEFAULT_TITLES.test(clean(name))) { s.name = clean(name); s.titleFound = true; }
+      s.masterFile = attr(tag, 'MasterPageFile');
+      screens.set(s.key, s);
+    }
+
+    // 4. Entry points
+    function markEntryByName(name, mod) {
+      const k = formByModName.get(mod + '::' + lastSeg(name).toLowerCase());
+      if (k) { screens.get(k).entry = true; return true; }
+      return false;
+    }
+    for (const m of modules.values()) {
+      if (!m.startup) continue;
+      if (/^Sub\s+Main$/i.test(m.startup) || !markEntryByName(m.startup, m.key)) {
+        // Sub Main: forms opened from the startup module are entries
+        const owner = /^Sub\s+Main$/i.test(m.startup) ? null : findClass(m.startup, m.key);
+        const code = owner ? [...owner.files].map((f) => f.code).join('\n')
+          : files.filter((f) => moduleOf(f.path) === m.key && /\bSub\s+Main\b/i.test(f.code)).map((f) => f.code).join('\n');
+        for (const n of formRefs(code)) markEntryByName(n, m.key);
+      }
+    }
+    for (const f of files) {
+      for (const r of allMatches(/Application\.Run\s*\(\s*New\s+([\w.]+)/gi, f.code)) markEntryByName(r[1], moduleOf(f.path));
+    }
+
+    // ASP.NET: loginUrl / defaultUrl / defaultDocument, else Default.aspx / Login.aspx at web root
+    const aspxByLower = new Map([...screens.values()].filter((s) => s.kind === 'aspx').map((s) => [s.file.toLowerCase(), s]));
+    const aspxByBase = new Map();
+    for (const s of aspxByLower.values()) {
+      const b = basename(s.file).toLowerCase();
+      if (!aspxByBase.has(b)) aspxByBase.set(b, []);
+      aspxByBase.get(b).push(s);
+    }
+    function resolveAspx(raw, fromPath) {
+      const u = norm(raw.split(/[?#]/)[0]);
+      const root = webRootOf(fromPath);
+      const cands = [];
+      if (u.startsWith('~/')) cands.push(join(root, u.slice(2)));
+      else if (u.startsWith('/')) {
+        cands.push(join(root, u.slice(1)));
+        const parts = u.slice(1).split('/');
+        if (parts.length > 1) cands.push(join(root, parts.slice(1).join('/'))); // "/VirtualDir/Page.aspx"
+      } else cands.push(join(dirname(fromPath), u));
+      for (const c of cands) {
+        for (const v of /\.aspx$/i.test(c) ? [c] : [c + '.aspx', join(c, 'Default.aspx')]) {
+          if (aspxByLower.has(v.toLowerCase())) return aspxByLower.get(v.toLowerCase());
+        }
+      }
+      if (!/\.aspx$/i.test(u)) return null;
+      const list = aspxByBase.get(basename(u).toLowerCase()) || [];
+      if (list.length === 1) return list[0];
+      const mod = moduleOf(fromPath);
+      const same = list.filter((s) => s.module === mod);
+      return same.length === 1 ? same[0] : null;
+    }
+    for (const f of webConfigs) {
+      const urls = [
+        ...allMatches(/\b(?:loginUrl|defaultUrl)\s*=\s*"([^"]+)"/gi, f.text).map((m) => m[1]),
+        ...allMatches(/<defaultDocument[\s\S]*?<\/defaultDocument>/gi, f.text).flatMap((m) => allMatches(/value\s*=\s*"([^"]+)"/gi, m[0]).map((v) => v[1])),
+      ];
+      let found = false;
+      for (const u of urls) {
+        const s = /\.aspx/i.test(u) && resolveAspx(u.startsWith('~') || u.startsWith('/') ? u : '~/' + u, f.path);
+        if (s) { s.entry = true; found = true; }
+      }
+      if (!found) {
+        const root = dirname(f.path);
+        for (const n of ['default.aspx', 'login.aspx', 'index.aspx']) {
+          const s = aspxByLower.get((root ? root + '/' : '').toLowerCase() + n);
+          if (s) { s.entry = true; break; }
+        }
+      }
+    }
+
+    // 5. Transitions, each with the user operations that trigger it
+    const edges = new Map(); // "from|to" -> edge
+    const trigKey = (t) => t.type + '|' + t.label.toLowerCase();
+    const addEdge = (from, to, trigs) => {
+      if (from === to || !screens.has(from) || !screens.has(to)) return;
+      const k = from + '|' + to;
+      if (!edges.has(k)) edges.set(k, { from, to, auto: true, triggers: [] });
+      const e = edges.get(k);
+      for (const t of trigs) if (!e.triggers.some((x) => trigKey(x) === trigKey(t))) e.triggers.push(t);
+    };
+    // drop "other" when a concrete operation is known for the same transition
+    const tidy = () => {
+      for (const e of edges.values()) {
+        if (e.triggers.some((t) => t.type !== 'other')) e.triggers = e.triggers.filter((t) => t.type !== 'other');
+        // a labelled trigger makes the unlabelled one of the same type redundant
+        e.triggers = e.triggers.filter((t) => t.label || !e.triggers.some((x) => x.type === t.type && x.label));
+      }
+    };
+
+    // 5a. Forms (WinForms / VB6)
+    const formsByLower = new Map();
+    for (const s of screens.values()) {
+      if (s.kind === 'aspx') continue;
+      const n = s.program.toLowerCase();
+      if (!formsByLower.has(n)) formsByLower.set(n, []);
+      formsByLower.get(n).push(s);
+    }
+    const formTarget = (n, s) => {
+      const list = formsByLower.get(n);
+      if (!list) return null;
+      const t = list.find((x) => x.module === s.module) || (list.length === 1 ? list[0] : null);
+      return t && !t.base ? t : null;
+    };
+    for (const s of screens.values()) {
+      if (s.kind === 'aspx') continue;
+      const controls = s.kind === 'vb6' ? vb6Controls(s.srcFiles[0].text) : winControls(s.srcFiles.map((f) => f.text));
+      const wiring = new Map();
+      s.srcFiles.forEach((f) => eventWiring(f.code, wiring));
+      const ctx = { controls, wiring, selfName: s.program };
+      const parts = s.srcFiles.map(procsOf);
+      const procs = parts.flatMap((p) => p.procs);
+      for (const proc of procs) {
+        const targets = [...formRefs(proc.body)].map((n) => formTarget(n, s)).filter(Boolean);
+        if (!targets.length) continue;
+        const trigs = procTriggers(proc, procs, ctx);
+        for (const t of targets) addEdge(s.key, t.key, trigs);
+      }
+      for (const p of parts) for (const n of formRefs(p.outside)) {
+        const t = formTarget(n, s);
+        if (t) addEdge(s.key, t.key, [{ type: 'other', label: '' }]);
+      }
+    }
+
+    // 5b. ASP.NET: links in markup, redirects in code-behind, URL constants, user controls (.ascx)
+    const urlConsts = new Map(); // lower identifier -> [raw url]
+    for (const f of ofExt('vb', 'cs')) {
+      const pats = [
+        /\b(?:Const|ReadOnly)\s+(\w+)\s+As\s+String\s*=\s*"([^"]*\.aspx[^"]*)"/gi,
+        /\bConst\s+(\w+)\s*=\s*"([^"]*\.aspx[^"]*)"/gi,
+        /\b(?:const|readonly)\s+string\s+(\w+)\s*=\s*"([^"]*\.aspx[^"]*)"/g,
+      ];
+      for (const re of pats) for (const m of allMatches(re, f.code)) {
+        const k = m[1].toLowerCase();
+        if (!urlConsts.has(k)) urlConsts.set(k, []);
+        urlConsts.get(k).push({ url: m[2], from: f.path });
+      }
+    }
+    // URLs used in a piece of code: literals + constants referenced by identifier
+    function codeUrls(code) {
+      const out = aspxTokens(code);
+      if (urlConsts.size) {
+        const ids = new Set(allMatches(/[A-Za-z_]\w*/g, code).map((m) => m[0].toLowerCase()));
+        for (const id of ids) if (urlConsts.has(id)) for (const c of urlConsts.get(id)) out.push(c.url);
+      }
+      return out;
+    }
+    function linksOf(path, seen = new Set()) {
+      if (seen.has(path.toLowerCase())) return [];
+      seen.add(path.toLowerCase());
+      const pt = pageText.get(path);
+      if (!pt) return [];
+      const out = [];
+      // markup: what the user clicks
+      for (const l of markupLinks(pt.f.code)) out.push({ ...l, from: path });
+      // code-behind: which event handler redirects
+      if (pt.cb) {
+        const controls = new Map();
+        const wiring = new Map();
+        aspControls(pt.f.code, controls, wiring);
+        eventWiring(pt.cb.code, wiring);
+        const ctx = { controls, wiring, selfName: '' };
+        const { procs, outside } = procsOf(pt.cb);
+        for (const proc of procs) {
+          const urls = codeUrls(proc.body);
+          if (!urls.length) continue;
+          const trigs = procTriggers(proc, procs, ctx);
+          for (const raw of urls) for (const trig of trigs) out.push({ raw, trig, from: path });
+        }
+        for (const raw of codeUrls(outside)) out.push({ raw, trig: { type: 'other', label: '' }, from: path });
+      }
+      // registered user controls
+      for (const r of allMatches(/<%@\s*Register\b[^%]*%>/gi, pt.f.text)) {
+        const src = attr(r[0], 'Src');
+        if (!src) continue;
+        const p = src.startsWith('~/') ? join(webRootOf(path), src.slice(2)) : join(dirname(path), src);
+        const hit = byLower.get(p.toLowerCase());
+        if (hit) out.push(...linksOf(hit.path, seen));
+      }
+      return out;
+    }
+    const unresolved = new Map(); // raw -> count
+    for (const s of screens.values()) {
+      if (s.kind !== 'aspx') continue;
+      for (const l of linksOf(s.file)) {
+        const t = resolveAspx(l.raw, l.from);
+        if (t) addEdge(s.key, t.key, [l.trig]);
+        else unresolved.set(l.raw, (unresolved.get(l.raw) || 0) + 1);
+      }
+    }
+    tidy();
+
+    // 5c. Master pages: shared menus, kept apart from the per-screen transitions
+    const masters = [];
+    for (const f of ofExt('master')) {
+      const targets = new Map(); // key -> triggers
+      for (const l of linksOf(f.path)) {
+        const t = resolveAspx(l.raw, l.from);
+        if (!t) continue;
+        if (!targets.has(t.key)) targets.set(t.key, []);
+        const list = targets.get(t.key);
+        if (!list.some((x) => trigKey(x) === trigKey(l.trig))) list.push(l.trig);
+      }
+      const users = [...screens.values()].filter((s) => s.masterFile && basename(norm(s.masterFile)).toLowerCase() === basename(f.path).toLowerCase()).map((s) => s.key);
+      if (targets.size) {
+        const triggers = {};
+        for (const [k, list] of targets) triggers[k] = list.some((t) => t.type !== 'other') ? list.filter((t) => t.type !== 'other') : list;
+        masters.push({ key: f.path, name: basename(f.path), module: moduleOf(f.path), targets: [...targets.keys()], triggers, users });
+      }
+    }
+
+    // 6. Module kinds and dependencies
+    const modByAssembly = new Map();
+    for (const m of modules.values()) {
+      modByAssembly.set(m.assembly.toLowerCase(), m.key);
+      modByAssembly.set(m.name.toLowerCase(), m.key);
+    }
+    for (const m of modules.values()) {
+      for (const r of m.projRefsRaw) {
+        const p = join(m.dir, r).toLowerCase();
+        const hit = byLower.get(p);
+        if (hit && modules.has(hit.path)) m.deps.add(hit.path);
+        else if (modByAssembly.has(stem(p))) m.deps.add(modByAssembly.get(stem(p)));
+      }
+      for (const r of m.refsRaw) {
+        const k = modByAssembly.get(r.toLowerCase());
+        if (k && k !== m.key) m.deps.add(k);
+      }
+      m.deps.delete(m.key);
+    }
+    const screenList = [...screens.values()];
+    for (const m of modules.values()) {
+      const mine = screenList.filter((s) => s.module === m.key);
+      const hasAspx = mine.some((s) => s.kind === 'aspx');
+      if (!m.lang && hasAspx) {
+        const cb = mine.map((s) => pageText.get(s.file).cb).find(Boolean);
+        m.lang = cb ? (ext(cb.path) === 'vb' ? 'VB.NET' : 'C#') : '';
+      }
+      if (m.isWebProject || hasAspx) m.kind = 'web';
+      else if (m.lang === 'VB6') m.kind = m.outputType === 'exe' ? 'winapp' : 'library';
+      else if (m.outputType === 'winexe' || mine.length) m.kind = 'winapp';
+      else if (m.outputType === 'exe') m.kind = 'console';
+      else if (m.key.startsWith('dir:')) m.kind = 'other';
+      else m.kind = 'library';
+    }
+
+    // drop folder-only modules with no screens
+    for (const [k, m] of [...modules]) if (k.startsWith('dir:') && !screenList.some((s) => s.module === k)) modules.delete(k);
+
+    // 7. Stable IDs: modules M01.., screens S01.. (grouped by module, entries first)
+    const modOrder = [...modules.values()].sort((a, b) => (a.solutions[0] || '~').localeCompare(b.solutions[0] || '~') || a.name.localeCompare(b.name));
+    const pad = (n, total) => String(n).padStart(Math.max(2, String(total).length), '0');
+    const modIndex = new Map(modOrder.map((m, i) => [m.key, i]));
+    modOrder.forEach((m, i) => (m.id = 'M' + pad(i + 1, modOrder.length)));
+    screenList.sort((a, b) => modIndex.get(a.module) - modIndex.get(b.module) || b.entry - a.entry || a.file.localeCompare(b.file));
+    screenList.forEach((s, i) => {
+      s.id = 'S' + pad(i + 1, screenList.length);
+      if (!s.name) s.name = s.kind === 'aspx' ? stem(s.file) : s.program;
+    });
+
+    return {
+      modules: modOrder.map((m) => ({
+        key: m.key, id: m.id, name: m.name, kind: m.kind, lang: m.lang, solutions: [...new Set(m.solutions)],
+        deps: [...m.deps].filter((d) => modules.has(d)), path: m.dir || '.', desc: '', include: true,
+      })),
+      screens: screenList.map((s) => ({
+        key: s.key, id: s.id, name: s.name, program: s.program, file: s.file, kind: s.kind, module: s.module,
+        entry: s.entry, base: s.base, titleFound: s.titleFound, include: s.include, desc: '',
+      })),
+      edges: [...edges.values()],
+      masters,
+      unresolved: [...unresolved].map(([raw, count]) => ({ raw, count })),
+    };
+  }
+
+  return { isWanted, decode, analyze, _internal: { stripVB, stripCS, formRefs, aspxTokens, join } };
+})();
+
+if (typeof module !== 'undefined') module.exports = SMCore;
