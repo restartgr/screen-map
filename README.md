@@ -6,6 +6,7 @@
 ## 交付
 
 - 交付文件：`dist/screen-map.html`（可作为 Gmail 附件发送）
+- 开发时也可直接打开 `src/index.html`；它会从同目录读取三个脚本文件
 - 修改源码后重新生成：`node build.mjs`
 
 ## 用法

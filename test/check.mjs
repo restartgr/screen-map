@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 
 const require = createRequire(import.meta.url);
 const core = require('../src/core.js');
@@ -47,4 +49,11 @@ assert.match(md, /↗|🔗|▣/);
 assert.doesNotMatch(md, /PrivateProject|Local\/Detail|DETAIL_URL/);
 redirect.edges[0].verified = true;
 assert.doesNotMatch(report.toMarkdown(st, { lang: 'zh', anon: true }), /\| ↗ 处理过程中 ⚠ \|/);
+
+const uiSource = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
+const demoFiles = runInNewContext(uiSource + '\nSMUI._demoFiles()', { document: { addEventListener() {} } });
+const demo = core.analyze(demoFiles);
+assert.equal(demo.screens.length, 4);
+assert.equal(demo.edges.length, 4);
+assert.equal(demo.screens.filter((s) => s.entry).length, 1);
 console.log('screen-map regression checks passed');

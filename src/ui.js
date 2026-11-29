@@ -9,6 +9,7 @@ const SMUI = (() => {
       privacy: 'ネット接続なし：コードはこのパソコンの中だけで読み込みます',
       tabs: ['① 読み込み', '② 画面遷移マップ', '③ 出力'],
       pick: 'プロジェクトのフォルダを選ぶ',
+      demo: 'サンプルで試す',
       pickHint: 'ソリューション（.sln）があるフォルダ、またはその上のフォルダを選んでください。サブフォルダもすべて読み込みます。',
       pickWarn: 'ブラウザに「アップロード」「ファイルの閲覧を許可」などと表示されますが、どこにも送信されません。このページの中で読むだけです。',
       openJson: '保存した作業ファイル（.json）を開く',
@@ -47,6 +48,7 @@ const SMUI = (() => {
       privacy: '不联网：代码只在这台电脑里读取',
       tabs: ['① 读取', '② 页面跳转图', '③ 导出'],
       pick: '选择项目文件夹',
+      demo: '试用示例',
       pickHint: '请选择有解决方案（.sln）的文件夹，或者它的上一级文件夹。子文件夹会全部读取。',
       pickWarn: '浏览器可能会显示「上传」「允许查看文件」之类的提示，但不会发送到任何地方，只是在这个页面里读取。',
       openJson: '打开保存的进度文件（.json）',
@@ -194,6 +196,16 @@ const SMUI = (() => {
     setTab(1);
   }
 
+  // Fictional screens for the public preview. No user files are needed.
+  const DEMO_FILES = [
+    { path: 'SampleSales/App/App.vbproj', text: '<Project><OutputType>WinExe</OutputType><StartupObject>FrmLogin</StartupObject></Project>' },
+    { path: 'SampleSales/App/FrmLogin.vb', text: 'Public Class FrmLogin\n Inherits Form\n Sub Setup()\n  Me.Text = "ログイン"\n  Me.btnLogin.Text = "ログイン"\n End Sub\n Private Sub btnLogin_Click() Handles btnLogin.Click\n  FrmMenu.Show()\n End Sub\nEnd Class' },
+    { path: 'SampleSales/App/FrmMenu.vb', text: 'Public Class FrmMenu\n Inherits Form\n Sub Setup()\n  Me.Text = "メニュー"\n  Me.btnOrders.Text = "受注一覧"\n End Sub\n Private Sub btnOrders_Click() Handles btnOrders.Click\n  FrmOrderList.Show()\n End Sub\nEnd Class' },
+    { path: 'SampleSales/App/FrmOrderList.vb', text: 'Public Class FrmOrderList\n Inherits Form\n Sub Setup()\n  Me.Text = "受注一覧"\n  Me.btnDetails.Text = "詳細を見る"\n End Sub\n Private Sub btnDetails_Click() Handles btnDetails.Click\n  FrmOrderDetail.ShowDialog()\n End Sub\nEnd Class' },
+    { path: 'SampleSales/App/FrmOrderDetail.vb', text: 'Public Class FrmOrderDetail\n Inherits Form\n Sub Setup()\n  Me.Text = "受注詳細"\n  Me.btnBack.Text = "戻る"\n End Sub\n Private Sub btnBack_Click() Handles btnBack.Click\n  FrmOrderList.Show()\n End Sub\nEnd Class' },
+  ];
+  function loadDemo() { loadFiles(DEMO_FILES, 'SampleSales (demo)'); dirty = false; }
+
   async function pickFolder() {
     if (window.showDirectoryPicker) {
       try {
@@ -265,6 +277,7 @@ const SMUI = (() => {
       h('p', { class: 'lead' }, x.steps),
       h('div', { class: 'row' },
         h('button', { class: 'primary big', onclick: pickFolder }, '📁 ' + x.pick),
+        h('button', { class: 'big', onclick: loadDemo }, x.demo),
         h('button', { class: 'big', onclick: () => jsonInput.click() }, x.openJson)),
       h('p', { class: 'hint' }, x.pickHint),
       h('p', { class: 'hint warn' }, x.pickWarn),
@@ -461,10 +474,11 @@ const SMUI = (() => {
     $('lang-zh').onclick = () => setLang('zh');
     $('save-btn').onclick = (e) => S && saveJson(e.target);
     window.addEventListener('beforeunload', (e) => { if (dirty && S) { e.preventDefault(); e.returnValue = t().unsaved; } });
-    renderAll();
+    if (new URLSearchParams(location.search).has('demo')) loadDemo();
+    else renderAll();
   }
 
-  return { init, loadFiles, state: () => S, setTab };
+  return { init, loadFiles, state: () => S, setTab, _demoFiles: () => DEMO_FILES };
 })();
 
 document.addEventListener('DOMContentLoaded', SMUI.init);

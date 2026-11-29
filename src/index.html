@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- No network: block every request except in-page data / blob downloads -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'">
 <title>画面遷移 説明書メーカー</title>
 <style>
 :root {
@@ -112,7 +112,11 @@ summary { cursor: pointer; font-weight: 600; }
   <button id="lang-zh">中文</button>
 </header>
 <nav id="tabs"></nav>
-<main id="view"></main>
-<!--INLINE-->
+<main id="view"><div class="panel">画面を読み込み中です。表示されない場合は dist/screen-map.html を開いてください。<br>页面加载中；如果一直停在这里，请打开 dist/screen-map.html。</div></main>
+<!--SCRIPTS-->
+<script src="core.js"></script>
+<script src="report.js"></script>
+<script src="ui.js"></script>
+<!--/SCRIPTS-->
 </body>
 </html>
