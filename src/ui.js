@@ -400,7 +400,7 @@ const SMUI = (() => {
     fillDetail();
     return h('div', { class: 'panel' },
       h('div', { class: 'filters' },
-        moduleSelect(ui.linkMod, (v) => { ui.linkMod = v; fillList(); }),
+        S.modules.length > 1 ? moduleSelect(ui.linkMod, (v) => { ui.linkMod = v; fillList(); }) : null,
         h('input', { type: 'search', placeholder: x.search, value: ui.linkQ, oninput: (e) => { ui.linkQ = e.target.value; fillList(); } })),
       h('div', { class: 'split' }, list, detail));
   }
