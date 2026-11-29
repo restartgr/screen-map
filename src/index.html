@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- No network: block every request except in-page data / blob downloads -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'">
 <title>画面遷移 説明書メーカー</title>
 <style>
 :root {
@@ -14,15 +14,16 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.6 "Segoe UI", "Yu Gothic UI", Meiryo, "Hiragino Sans", "Microsoft YaHei", sans-serif; }
-header { display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header { display: flex; align-items: center; gap: 16px; padding: 12px max(24px, calc((100vw - 1280px) / 2 + 24px)); background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 header h1 { font-size: 18px; margin: 0; }
 #privacy { color: var(--ok); font-size: 12px; padding: 2px 10px; border: 1px solid #b7dfc1; border-radius: 12px; background: #eefaf1; }
 .spacer { flex: 1; }
-nav#tabs { display: flex; gap: 4px; padding: 12px 24px 0; flex-wrap: wrap; }
+.header-actions { display: flex; gap: 16px; white-space: nowrap; }
+nav#tabs { display: flex; gap: 8px; max-width: 1280px; margin: 0 auto; padding: 20px 24px 0; flex-wrap: wrap; }
 .tab { border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0; background: #eceef1; padding: 8px 16px; }
 .tab.on { background: var(--panel); font-weight: 600; color: var(--accent); }
-main { padding: 0 24px 40px; }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 0 8px 8px 8px; padding: 20px; }
+main { max-width: 1280px; margin: 0 auto; padding: 18px 24px 48px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
 button { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
@@ -54,7 +55,25 @@ td.center { text-align: center; }
 tr.off td { background: var(--off); color: var(--muted); }
 .path { color: var(--muted); font-size: 12px; word-break: break-all; }
 .tag { display: inline-block; margin-left: 6px; padding: 0 6px; font-size: 11px; border-radius: 8px; background: #fff1d6; color: var(--warn); }
-.split { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 16px; }
+.split { display: grid; grid-template-columns: minmax(220px, 270px) minmax(0, 1fr); gap: 20px; }
+.split > *, .relation-grid > * { min-width: 0; }
+.map-intro { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 20px; margin-bottom: 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.map-intro p { margin: 0; }
+.map-hint { flex: 1 1 560px; }
+.advanced { margin-top: 16px; border-radius: 8px; }
+.advanced > .panel { border: 0; padding: 14px 0 0; }
+.relation-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.relation-grid section h4 { margin: 0 0 8px; }
+.focus-screen { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; padding: 12px 16px; border: 1px solid #b8caf4; border-radius: 9px; background: var(--accent-soft); }
+.focus-screen strong { font-size: 17px; }
+.edit-toggle { margin-left: auto; }
+.relation-card { padding: 10px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 9px; background: #fff; overflow-wrap: anywhere; }
+.relation-name { display: block; width: 100%; text-align: left; font-weight: 600; border: 0; padding: 0; color: var(--accent); }
+.relation-op { margin-top: 6px; color: var(--muted); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.relation-op .op { flex: 1 1 150px; min-width: 100px; }
+.op-icon { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.relation-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; }
+.relation-actions .x { margin-left: auto; }
 .list { max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
 .item { display: flex; width: 100%; text-align: left; border: none; border-bottom: 1px solid var(--line); border-radius: 0; gap: 6px; align-items: baseline; }
 .item.on { background: var(--accent-soft); }
@@ -78,6 +97,8 @@ pre.tree { background: #f6f8fa; border: 1px solid var(--line); border-radius: 6p
 section h3 { margin: 18px 0 6px; font-size: 15px; }
 textarea.md { width: 100%; height: 55vh; font: 12px/1.5 Consolas, "MS Gothic", Menlo, monospace; }
 textarea.restore { width: 100%; height: 160px; margin-top: 8px; font: 12px/1.5 Consolas, Menlo, monospace; }
+@media (max-width: 900px) { .split { grid-template-columns: 1fr; } .list { max-height: 220px; } }
+@media (max-width: 760px) { nav#tabs { padding-top: 12px; } main { padding: 14px 16px 32px; } .map-intro { padding: 14px 16px; } .relation-grid { grid-template-columns: 1fr; } }
 details { margin-top: 16px; }
 summary { cursor: pointer; font-weight: 600; }
 </style>
@@ -87,12 +108,19 @@ summary { cursor: pointer; font-weight: 600; }
   <h1 id="app-title"></h1>
   <span id="privacy"></span>
   <span class="spacer"></span>
-  <button id="save-btn" disabled></button>
-  <button id="lang-ja">日本語</button>
-  <button id="lang-zh">中文</button>
+  <span class="header-actions">
+    <button id="save-btn" disabled></button>
+    <button id="lang-ja">日本語</button>
+    <button id="lang-zh">中文</button>
+  </span>
 </header>
 <nav id="tabs"></nav>
-<main id="view"></main>
-<!--INLINE-->
+<main id="view"><div class="panel">画面を読み込み中です。表示されない場合は dist/screen-map.html を開いてください。<br>页面加载中；如果一直停在这里，请打开 dist/screen-map.html。</div></main>
+<!--SCRIPTS-->
+<script src="core.js"></script>
+<script src="report.js"></script>
+<script src="demo-data.js"></script>
+<script src="ui.js"></script>
+<!--/SCRIPTS-->
 </body>
 </html>

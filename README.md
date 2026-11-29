@@ -3,25 +3,33 @@
 老旧日本系统（VB6 / VB.NET / C# WinForms / ASP.NET WebForms）的「模块关系・画面一览・画面跳转」整理工具。
 单个 HTML 文件，用 Chrome / Edge 双击打开即可，不联网、不调用大模型，代码只在本机读取。
 
+[在线示例](https://restartgr.github.io/screen-map/?demo=1) 会直接解析[本仓库创作的十页 WebForms 小商店](examples/webforms-shop/README.md)：10 个画面、13 条普通跳转和 1 个公共菜单。页面也可手动选择本地项目文件夹；示例不包含真实客户代码。
+
 ## 交付
 
 - 交付文件：`dist/screen-map.html`（可作为 Gmail 附件发送）
+- 开发时也可直接打开 `src/index.html`；它会从同目录读取三个脚本文件
 - 修改源码后重新生成：`node build.mjs`
+- `build.mjs` 会把 `examples/webforms-shop/` 的源码嵌入示例入口，并同步生成 `docs/index.html` 供 GitHub Pages 使用
 
 ## 用法
 
-1. 双击 `screen-map.html` → 「プロジェクトのフォルダを選ぶ」→ 选择有 .sln 的文件夹
-2. ②〜④：修改模块名、画面名、说明；增删跳转；取消不需要的模块和画面
-3. 中途可以点「作業を保存」，保存成 .json，下次用「保存した作業ファイルを開く」继续
-4. ⑥：导出 Markdown，交给 ChatGPT / Claude 生成 Mermaid 图
-   - 需要保密时打开「名前を ID に置き換える」，AI 生成的图再用「名前に戻す」把名称换回来
+1. 双击 `screen-map.html`，选择有 `.sln` 的文件夹。
+2. 在「画面遷移マップ」中点选页面，直接阅读来源、去向与触发操作。需要纠错时点「遷移を直す」修改或删除关系；模块与画面的批量编辑、完整树状图在下方可展开。
+3. 导出给 AI 的简短 Markdown。它只列页面和页面之间的直接跳转，让 ChatGPT / Claude 画出只含页面节点的 Mermaid 图。按钮、链接和公共菜单仍可在工具里查看，不会展开成图里的中间节点或满屏连线。
+
+中途可以点「作業を保存」下载 `.json`，下次打开继续。需要保密时打开「名前を ID に置き換える」；AI 生成的图可在本机用「名前に戻す」恢复名称。
+
+## 准确性
+
+这是静态代码分析，能帮助快速找出候选关系，但不能证明运行时一定发生跳转。动态路由、反射、数据库或配置驱动的页面，以及条件分支，都可能漏报或误报；超过 5 MB 的文件会跳过并提示。接入大模型也不能代替运行验证，因此工具保持离线，AI 仅通过用户主动导出的文档参与后续整理。
 
 ## 能识别的内容
 
 | 种类 | 画面名 | 跳转 | 起点 |
 |---|---|---|---|
-| VB.NET / C# WinForms | `Me.Text` / `this.Text`，`lblTitle.Text` | `New FrmX`、`FrmX.Show/ShowDialog`、`My.Forms.FrmX`、`ShowForm(Of FrmX)` | `MainForm`、`StartupObject`、`Application.Run` |
-| VB6 | `.frm` 的 `Caption` | `frmX.Show`、`Load frmX` | `.vbp` 的 `Startup` |
+| VB.NET / C# WinForms | `Me.Text` / `this.Text`，`lblTitle.Text` | `FrmX.Show/ShowDialog`、创建后调用 `Show/ShowDialog`、`ShowForm(Of FrmX)` | `MainForm`、`StartupObject`、`Application.Run` |
+| VB6 | `.frm` 的 `Caption` | `frmX.Show` | `.vbp` 的 `Startup` |
 | ASP.NET WebForms | `Title=`、`<title>`、`Page.Title`、`lblTitle` | 代码和标记里的 `*.aspx`、URL 常量、用户控件、母版页菜单 | `loginUrl` / `defaultUrl` / `Default.aspx` |
 | 模块 | `.sln` / `.vbproj` / `.csproj` / `.vbp` / Web 站点 | `ProjectReference`、对自家 DLL 的 `Reference` | |
 
@@ -46,5 +54,6 @@
 ```bash
 node test/run.mjs test/fixtures/Sample          # 树状图
 node test/run.mjs test/fixtures/Sample --md     # Markdown
+node test/check.mjs                             # 回归断言
 node test/stress.mjs                            # 500 画面 / 每个文件约 200KB
 ```
