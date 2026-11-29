@@ -1,0 +1,13 @@
+<%@ Master Language="C#" %>
+<!doctype html>
+<html><body><form runat="server">
+<nav>
+  <a href="~/Dashboard.aspx">ホーム</a>
+  <a href="~/Products/List.aspx">商品一覧</a>
+  <a href="~/Cart.aspx">カート</a>
+  <a href="~/Orders/List.aspx">注文履歴</a>
+  <a href="~/Profile.aspx">マイページ</a>
+  <a href="~/Help.aspx">ヘルプ</a>
+</nav>
+<asp:ContentPlaceHolder ID="MainContent" runat="server" />
+</form></body></html>

@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
 
 const require = createRequire(import.meta.url);
 const core = require('../src/core.js');
@@ -50,10 +48,14 @@ assert.doesNotMatch(md, /PrivateProject|Local\/Detail|DETAIL_URL/);
 redirect.edges[0].verified = true;
 assert.doesNotMatch(report.toMarkdown(st, { lang: 'zh', anon: true }), /\| ↗ 处理过程中 ⚠ \|/);
 
-const uiSource = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
-const demoFiles = runInNewContext(uiSource + '\nSMUI._demoFiles()', { document: { addEventListener() {} } });
-const demo = core.analyze(demoFiles);
-assert.equal(demo.screens.length, 4);
-assert.equal(demo.edges.length, 4);
-assert.equal(demo.screens.filter((s) => s.entry).length, 1);
+const sample = require('../src/demo-data.js');
+const demo = core.analyze(sample.files);
+assert.equal(demo.screens.length, 10);
+assert.equal(demo.edges.length, 13);
+assert.equal(demo.masters.length, 1);
+assert.equal(demo.unresolved.length, 0);
+const edgeFiles = demo.edges.map((e) => [demo.screens.find((s) => s.key === e.from).file, demo.screens.find((s) => s.key === e.to).file]);
+assert.ok(edgeFiles.some(([from, to]) => from.endsWith('Products/List.aspx') && to.endsWith('Products/Detail.aspx')));
+assert.ok(edgeFiles.some(([from, to]) => from.endsWith('Orders/List.aspx') && to.endsWith('Orders/Detail.aspx')));
+assert.equal(demo.masters[0].users.length, 9);
 console.log('screen-map regression checks passed');

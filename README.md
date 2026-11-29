@@ -3,13 +3,14 @@
 老旧日本系统（VB6 / VB.NET / C# WinForms / ASP.NET WebForms）的「模块关系・画面一览・画面跳转」整理工具。
 单个 HTML 文件，用 Chrome / Edge 双击打开即可，不联网、不调用大模型，代码只在本机读取。
 
-[在线示例](https://restartgr.github.io/screen-map/?demo=1) 会直接载入虚构的销售系统页面。页面也可手动选择本地项目文件夹；示例数据不包含真实客户代码。
+[在线示例](https://restartgr.github.io/screen-map/?demo=1) 会直接解析[本仓库创作的十页 WebForms 小商店](examples/webforms-shop/README.md)：10 个画面、13 条普通跳转和 1 个公共菜单。页面也可手动选择本地项目文件夹；示例不包含真实客户代码。
 
 ## 交付
 
 - 交付文件：`dist/screen-map.html`（可作为 Gmail 附件发送）
 - 开发时也可直接打开 `src/index.html`；它会从同目录读取三个脚本文件
 - 修改源码后重新生成：`node build.mjs`
+- `build.mjs` 会把 `examples/webforms-shop/` 的源码嵌入示例入口，并同步生成 `docs/index.html` 供 GitHub Pages 使用
 
 ## 用法
 

@@ -9,7 +9,7 @@ const SMUI = (() => {
       privacy: 'ネット接続なし：コードはこのパソコンの中だけで読み込みます',
       tabs: ['① 読み込み', '② 画面遷移マップ', '③ 出力'],
       pick: 'プロジェクトのフォルダを選ぶ',
-      demo: 'サンプルで試す',
+      demo: '10画面のサンプルで試す', demoSource: 'サンプルのソースコードを見る',
       pickHint: 'ソリューション（.sln）があるフォルダ、またはその上のフォルダを選んでください。サブフォルダもすべて読み込みます。',
       pickWarn: 'ブラウザに「アップロード」「ファイルの閲覧を許可」などと表示されますが、どこにも送信されません。このページの中で読むだけです。',
       openJson: '保存した作業ファイル（.json）を開く',
@@ -48,7 +48,7 @@ const SMUI = (() => {
       privacy: '不联网：代码只在这台电脑里读取',
       tabs: ['① 读取', '② 页面跳转图', '③ 导出'],
       pick: '选择项目文件夹',
-      demo: '试用示例',
+      demo: '试用十页示例', demoSource: '查看示例源码',
       pickHint: '请选择有解决方案（.sln）的文件夹，或者它的上一级文件夹。子文件夹会全部读取。',
       pickWarn: '浏览器可能会显示「上传」「允许查看文件」之类的提示，但不会发送到任何地方，只是在这个页面里读取。',
       openJson: '打开保存的进度文件（.json）',
@@ -196,15 +196,7 @@ const SMUI = (() => {
     setTab(1);
   }
 
-  // Fictional screens for the public preview. No user files are needed.
-  const DEMO_FILES = [
-    { path: 'SampleSales/App/App.vbproj', text: '<Project><OutputType>WinExe</OutputType><StartupObject>FrmLogin</StartupObject></Project>' },
-    { path: 'SampleSales/App/FrmLogin.vb', text: 'Public Class FrmLogin\n Inherits Form\n Sub Setup()\n  Me.Text = "ログイン"\n  Me.btnLogin.Text = "ログイン"\n End Sub\n Private Sub btnLogin_Click() Handles btnLogin.Click\n  FrmMenu.Show()\n End Sub\nEnd Class' },
-    { path: 'SampleSales/App/FrmMenu.vb', text: 'Public Class FrmMenu\n Inherits Form\n Sub Setup()\n  Me.Text = "メニュー"\n  Me.btnOrders.Text = "受注一覧"\n End Sub\n Private Sub btnOrders_Click() Handles btnOrders.Click\n  FrmOrderList.Show()\n End Sub\nEnd Class' },
-    { path: 'SampleSales/App/FrmOrderList.vb', text: 'Public Class FrmOrderList\n Inherits Form\n Sub Setup()\n  Me.Text = "受注一覧"\n  Me.btnDetails.Text = "詳細を見る"\n End Sub\n Private Sub btnDetails_Click() Handles btnDetails.Click\n  FrmOrderDetail.ShowDialog()\n End Sub\nEnd Class' },
-    { path: 'SampleSales/App/FrmOrderDetail.vb', text: 'Public Class FrmOrderDetail\n Inherits Form\n Sub Setup()\n  Me.Text = "受注詳細"\n  Me.btnBack.Text = "戻る"\n End Sub\n Private Sub btnBack_Click() Handles btnBack.Click\n  FrmOrderList.Show()\n End Sub\nEnd Class' },
-  ];
-  function loadDemo() { loadFiles(DEMO_FILES, 'SampleSales (demo)'); dirty = false; }
+  function loadDemo() { loadFiles(SMDemo.files, SMDemo.root + ' (demo)'); dirty = false; }
 
   async function pickFolder() {
     if (window.showDirectoryPicker) {
@@ -255,6 +247,9 @@ const SMUI = (() => {
 
   function renderMap() {
     const x = t();
+    const sourceLink = S.rootName.startsWith('WebFormsShop (demo)')
+      ? h('p', { class: 'hint' }, h('a', { href: 'https://github.com/restartgr/screen-map/tree/feat/simpler-map-review/examples/webforms-shop', target: '_blank', rel: 'noopener noreferrer' }, x.demoSource))
+      : null;
     const disclosure = (label, contents) => {
       const summary = h('summary', {}, label);
       const box = h('details', { class: 'panel advanced' }, summary);
@@ -263,6 +258,7 @@ const SMUI = (() => {
     };
     return h('div', {},
       h('p', { class: 'lead map-hint' }, x.mapHint),
+      sourceLink,
       renderLinks(),
       disclosure(x.advanced, () => [renderModules(), renderScreens()]),
       disclosure(x.treePreview, () => [renderTree()]));
@@ -478,7 +474,7 @@ const SMUI = (() => {
     else renderAll();
   }
 
-  return { init, loadFiles, state: () => S, setTab, _demoFiles: () => DEMO_FILES };
+  return { init, loadFiles, state: () => S, setTab };
 })();
 
 document.addEventListener('DOMContentLoaded', SMUI.init);

@@ -1266,6 +1266,12 @@ if (typeof module !== 'undefined') module.exports = SMReport;
 
 </script>
 <script>
+// Generated from examples/webforms-shop by build.mjs
+const SMDemo = {"root":"WebFormsShop","files":[{"path":"WebFormsShop/Cart.aspx","text":"<%@ Page Language=\"C#\" Title=\"カート\" MasterPageFile=\"~/Site.master\" %>\n<asp:Content ContentPlaceHolderID=\"MainContent\" runat=\"server\">\n  <h1>カート</h1>\n  <a href=\"~/Checkout.aspx\">注文へ進む</a>\n  <a href=\"~/Products/List.aspx\">買い物を続ける</a>\n</asp:Content>\n"},{"path":"WebFormsShop/Checkout.aspx","text":"<%@ Page Language=\"C#\" Title=\"注文確認\" MasterPageFile=\"~/Site.master\" CodeBehind=\"Checkout.aspx.cs\" Inherits=\"DemoShop.Checkout\" %>\n<asp:Content ContentPlaceHolderID=\"MainContent\" runat=\"server\">\n  <h1>注文確認</h1>\n  <asp:Button ID=\"PlaceOrder\" runat=\"server\" Text=\"注文を確定\" OnClick=\"PlaceOrder_Click\" />\n</asp:Content>\n"},{"path":"WebFormsShop/Checkout.aspx.cs","text":"using System;\nusing System.Web.UI;\nnamespace DemoShop {\n  public partial class Checkout : Page {\n    protected void PlaceOrder_Click(object sender, EventArgs e) {\n      Response.Redirect(\"~/Orders/Detail.aspx?id=1001\");\n    }\n  }\n}\n"},{"path":"WebFormsShop/Dashboard.aspx","text":"<%@ Page Language=\"C#\" Title=\"ホーム\" MasterPageFile=\"~/Site.master\" %>\n<asp:Content ContentPlaceHolderID=\"MainContent\" runat=\"server\">\n  <h1>ホーム</h1>\n  <a href=\"~/Products/List.aspx\">商品を見る</a>\n  <a href=\"~/Orders/List.aspx\">注文履歴を見る</a>\n</asp:Content>\n"},{"path":"WebFormsShop/Help.aspx","text":"<%@ Page Language=\"C#\" Title=\"ヘルプ\" MasterPageFile=\"~/Site.master\" %>\n<asp:Content ContentPlaceHolderID=\"MainContent\" runat=\"server\">\n  <h1>ヘルプ</h1>\n  <a href=\"~/Dashboard.aspx\">ホームへ戻る</a>\n</asp:Content>\n"},{"path":"WebFormsShop/Login.aspx","text":"<%@ Page Language=\"C#\" Title=\"ログイン\" CodeBehind=\"Login.aspx.cs\" Inherits=\"DemoShop.Login\" %>\n<h1>ログイン</h1>\n<asp:Button ID=\"SignIn\" runat=\"server\" Text=\"ログイン\" OnClick=\"SignIn_Click\" />\n"},{"path":"WebFormsShop/Login.aspx.cs","text":"using System;\nusing System.Web.UI;\nnamespace DemoShop {\n  public partial class Login : Page {\n    protected void SignIn_Click(object sender, EventArgs e) {\n      Response.Redirect(\"~/Dashboard.aspx\");\n    }\n  }\n}\n"},{"path":"WebFormsShop/Orders/Detail.aspx","text":"<%@ Page Language=\"C#\" Title=\"注文詳細\" MasterPageFile=\"~/Site.master\" %>\n<asp:Content ContentPlaceHolderID=\"MainContent\" runat=\"server\">\n  <h1>注文詳細</h1>\n  <a href=\"~/Orders/List.aspx\">注文履歴へ戻る</a>\n</asp:Content>\n"},{"path":"WebFormsShop/Orders/List.aspx","text":"<%@ Page Language=\"C#\" Title=\"注文履歴\" MasterPageFile=\"~/Site.master\" %>\n<asp:Content ContentPlaceHolderID=\"MainContent\" runat=\"server\">\n  <h1>注文履歴</h1>\n  <a href=\"Detail.aspx?id=1001\">注文を見る</a>\n</asp:Content>\n"},{"path":"WebFormsShop/Products/Detail.aspx","text":"<%@ Page Language=\"C#\" Title=\"商品詳細\" MasterPageFile=\"~/Site.master\" CodeBehind=\"Detail.aspx.cs\" Inherits=\"DemoShop.ProductDetail\" %>\n<asp:Content ContentPlaceHolderID=\"MainContent\" runat=\"server\">\n  <h1>商品詳細</h1>\n  <asp:Button ID=\"AddCart\" runat=\"server\" Text=\"カートに入れる\" OnClick=\"AddCart_Click\" />\n</asp:Content>\n"},{"path":"WebFormsShop/Products/Detail.aspx.cs","text":"using System;\nusing System.Web.UI;\nnamespace DemoShop {\n  public partial class ProductDetail : Page {\n    protected void AddCart_Click(object sender, EventArgs e) {\n      Response.Redirect(\"~/Cart.aspx\");\n    }\n  }\n}\n"},{"path":"WebFormsShop/Products/List.aspx","text":"<%@ Page Language=\"C#\" Title=\"商品一覧\" MasterPageFile=\"~/Site.master\" %>\n<asp:Content ContentPlaceHolderID=\"MainContent\" runat=\"server\">\n  <h1>商品一覧</h1>\n  <a href=\"Detail.aspx?id=1\">商品詳細</a>\n  <a href=\"~/Cart.aspx\">カートを見る</a>\n</asp:Content>\n"},{"path":"WebFormsShop/Profile.aspx","text":"<%@ Page Language=\"C#\" Title=\"マイページ\" MasterPageFile=\"~/Site.master\" CodeBehind=\"Profile.aspx.cs\" Inherits=\"DemoShop.Profile\" %>\n<asp:Content ContentPlaceHolderID=\"MainContent\" runat=\"server\">\n  <h1>マイページ</h1>\n  <asp:Button ID=\"SignOut\" runat=\"server\" Text=\"ログアウト\" OnClick=\"SignOut_Click\" />\n</asp:Content>\n"},{"path":"WebFormsShop/Profile.aspx.cs","text":"using System;\nusing System.Web.UI;\nnamespace DemoShop {\n  public partial class Profile : Page {\n    protected void SignOut_Click(object sender, EventArgs e) {\n      Response.Redirect(\"~/Login.aspx\");\n    }\n  }\n}\n"},{"path":"WebFormsShop/Site.master","text":"<%@ Master Language=\"C#\" %>\n<!doctype html>\n<html><body><form runat=\"server\">\n<nav>\n  <a href=\"~/Dashboard.aspx\">ホーム</a>\n  <a href=\"~/Products/List.aspx\">商品一覧</a>\n  <a href=\"~/Cart.aspx\">カート</a>\n  <a href=\"~/Orders/List.aspx\">注文履歴</a>\n  <a href=\"~/Profile.aspx\">マイページ</a>\n  <a href=\"~/Help.aspx\">ヘルプ</a>\n</nav>\n<asp:ContentPlaceHolder ID=\"MainContent\" runat=\"server\" />\n</form></body></html>\n"},{"path":"WebFormsShop/Web.config","text":"<configuration>\n  <system.web>\n    <authentication mode=\"Forms\">\n      <forms loginUrl=\"~/Login.aspx\" defaultUrl=\"~/Dashboard.aspx\" />\n    </authentication>\n  </system.web>\n</configuration>\n"},{"path":"WebFormsShop/WebFormsShop.csproj","text":"<Project ToolsVersion=\"15.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\n  <PropertyGroup>\n    <OutputType>Library</OutputType>\n    <AssemblyName>WebFormsShop</AssemblyName>\n    <RootNamespace>DemoShop</RootNamespace>\n  </PropertyGroup>\n</Project>\n"}]};
+if (typeof module !== 'undefined') module.exports = SMDemo;
+
+</script>
+<script>
 /*
  * SMUI — editing screens in the page. Everything stays in memory; files are only
  * read from the chosen folder and written via the browser's own "download".
@@ -1277,7 +1283,7 @@ const SMUI = (() => {
       privacy: 'ネット接続なし：コードはこのパソコンの中だけで読み込みます',
       tabs: ['① 読み込み', '② 画面遷移マップ', '③ 出力'],
       pick: 'プロジェクトのフォルダを選ぶ',
-      demo: 'サンプルで試す',
+      demo: '10画面のサンプルで試す', demoSource: 'サンプルのソースコードを見る',
       pickHint: 'ソリューション（.sln）があるフォルダ、またはその上のフォルダを選んでください。サブフォルダもすべて読み込みます。',
       pickWarn: 'ブラウザに「アップロード」「ファイルの閲覧を許可」などと表示されますが、どこにも送信されません。このページの中で読むだけです。',
       openJson: '保存した作業ファイル（.json）を開く',
@@ -1316,7 +1322,7 @@ const SMUI = (() => {
       privacy: '不联网：代码只在这台电脑里读取',
       tabs: ['① 读取', '② 页面跳转图', '③ 导出'],
       pick: '选择项目文件夹',
-      demo: '试用示例',
+      demo: '试用十页示例', demoSource: '查看示例源码',
       pickHint: '请选择有解决方案（.sln）的文件夹，或者它的上一级文件夹。子文件夹会全部读取。',
       pickWarn: '浏览器可能会显示「上传」「允许查看文件」之类的提示，但不会发送到任何地方，只是在这个页面里读取。',
       openJson: '打开保存的进度文件（.json）',
@@ -1464,15 +1470,7 @@ const SMUI = (() => {
     setTab(1);
   }
 
-  // Fictional screens for the public preview. No user files are needed.
-  const DEMO_FILES = [
-    { path: 'SampleSales/App/App.vbproj', text: '<Project><OutputType>WinExe</OutputType><StartupObject>FrmLogin</StartupObject></Project>' },
-    { path: 'SampleSales/App/FrmLogin.vb', text: 'Public Class FrmLogin\n Inherits Form\n Sub Setup()\n  Me.Text = "ログイン"\n  Me.btnLogin.Text = "ログイン"\n End Sub\n Private Sub btnLogin_Click() Handles btnLogin.Click\n  FrmMenu.Show()\n End Sub\nEnd Class' },
-    { path: 'SampleSales/App/FrmMenu.vb', text: 'Public Class FrmMenu\n Inherits Form\n Sub Setup()\n  Me.Text = "メニュー"\n  Me.btnOrders.Text = "受注一覧"\n End Sub\n Private Sub btnOrders_Click() Handles btnOrders.Click\n  FrmOrderList.Show()\n End Sub\nEnd Class' },
-    { path: 'SampleSales/App/FrmOrderList.vb', text: 'Public Class FrmOrderList\n Inherits Form\n Sub Setup()\n  Me.Text = "受注一覧"\n  Me.btnDetails.Text = "詳細を見る"\n End Sub\n Private Sub btnDetails_Click() Handles btnDetails.Click\n  FrmOrderDetail.ShowDialog()\n End Sub\nEnd Class' },
-    { path: 'SampleSales/App/FrmOrderDetail.vb', text: 'Public Class FrmOrderDetail\n Inherits Form\n Sub Setup()\n  Me.Text = "受注詳細"\n  Me.btnBack.Text = "戻る"\n End Sub\n Private Sub btnBack_Click() Handles btnBack.Click\n  FrmOrderList.Show()\n End Sub\nEnd Class' },
-  ];
-  function loadDemo() { loadFiles(DEMO_FILES, 'SampleSales (demo)'); dirty = false; }
+  function loadDemo() { loadFiles(SMDemo.files, SMDemo.root + ' (demo)'); dirty = false; }
 
   async function pickFolder() {
     if (window.showDirectoryPicker) {
@@ -1523,6 +1521,9 @@ const SMUI = (() => {
 
   function renderMap() {
     const x = t();
+    const sourceLink = S.rootName.startsWith('WebFormsShop (demo)')
+      ? h('p', { class: 'hint' }, h('a', { href: 'https://github.com/restartgr/screen-map/tree/feat/simpler-map-review/examples/webforms-shop', target: '_blank', rel: 'noopener noreferrer' }, x.demoSource))
+      : null;
     const disclosure = (label, contents) => {
       const summary = h('summary', {}, label);
       const box = h('details', { class: 'panel advanced' }, summary);
@@ -1531,6 +1532,7 @@ const SMUI = (() => {
     };
     return h('div', {},
       h('p', { class: 'lead map-hint' }, x.mapHint),
+      sourceLink,
       renderLinks(),
       disclosure(x.advanced, () => [renderModules(), renderScreens()]),
       disclosure(x.treePreview, () => [renderTree()]));
@@ -1746,7 +1748,7 @@ const SMUI = (() => {
     else renderAll();
   }
 
-  return { init, loadFiles, state: () => S, setTab, _demoFiles: () => DEMO_FILES };
+  return { init, loadFiles, state: () => S, setTab };
 })();
 
 document.addEventListener('DOMContentLoaded', SMUI.init);
