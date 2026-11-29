@@ -390,7 +390,7 @@ const SMUI = (() => {
         h('div', { class: 'relation-grid' },
           h('section', {}, h('h4', {}, x.from), ...sourceCards),
           h('div', { class: 'focus-screen' }, h('span', { class: 'id' }, s.id), h('strong', {}, s.name),
-            h('span', { class: 'path' }, `${s.program} ・ ${s.file}`)),
+            h('span', { class: 'path', title: s.file }, s.program)),
           h('section', {}, h('h4', {}, x.to), ...targetCards)),
         masters.length ? h('div', { class: 'master-review' }, masters.map((m) => h('label', {},
           h('span', {}, '☰ ' + x.viaMaster(m.name) + ' '),
