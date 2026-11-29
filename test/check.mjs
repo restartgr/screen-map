@@ -42,9 +42,9 @@ assert.equal(redirect.edges.length, 1, 'a navigation call using a URL constant m
 
 const st = { rootName: 'PrivateProject', ...redirect };
 const md = report.toMarkdown(st, { lang: 'zh', anon: true });
-assert.match(md, /↗|🔗|▣/);
+assert.match(md, /S\d+ → S\d+/);
 assert.doesNotMatch(md, /PrivateProject|Local\/Detail|DETAIL_URL/);
-assert.doesNotMatch(md, /⚠|尚未确认的自动推断跳转/);
+assert.doesNotMatch(md, /按钮「|链接「|公共菜单（母版页）|```text/);
 
 const sample = require('../src/demo-data.js');
 const demo = core.analyze(sample.files);
@@ -56,4 +56,8 @@ const edgeFiles = demo.edges.map((e) => [demo.screens.find((s) => s.key === e.fr
 assert.ok(edgeFiles.some(([from, to]) => from.endsWith('Products/List.aspx') && to.endsWith('Products/Detail.aspx')));
 assert.ok(edgeFiles.some(([from, to]) => from.endsWith('Orders/List.aspx') && to.endsWith('Orders/Detail.aspx')));
 assert.equal(demo.masters[0].users.length, 9);
+const demoMd = report.toMarkdown({ rootName: 'webforms-shop', ...demo }, { lang: 'zh' });
+assert.equal((demoMd.match(/^- S\d+ [^→\n]+$/gm) || []).length, 10, 'AI input lists each page once');
+assert.equal((demoMd.match(/^- S\d+ → S\d+$/gm) || []).length, 13, 'AI input lists direct page pairs only');
+assert.doesNotMatch(demoMd, /按钮「|链接「|Site\.master|```text/);
 console.log('screen-map regression checks passed');

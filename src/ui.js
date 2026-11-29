@@ -35,9 +35,10 @@ const SMUI = (() => {
       to: 'ここから行ける画面', opPh: '操作（例：ボタン「登録」）', from: 'ここに来る画面', add: '追加', remove: '削除',
       addPh: '遷移先を選んで追加…', none: 'なし', pickLeft: '左の一覧から画面を選んでください。',
       viaMaster: () => '共通メニューからも行けます', manual: '手動',
-      treeHint: '起点画面から遷移できる画面を階層で表示しています。この内容がそのまま説明書に入ります。',
-      outLang: '説明書の言語', guess: 'AI に業務グループと画面の役割も推測させる', guessHint: '名前を ID に置き換えている場合は使えません（名前がないと推測できないため）。', anon: '名前を ID に置き換える（機密保護）', withDesc: '説明欄も出力する',
-      anonHint: 'オンにすると、モジュール名・画面名・プログラム名・説明は出力されず、M01・S01 などの ID だけになります。AI が作った図は、下の「名前に戻す」で元の名前に戻せます。',
+      treeHint: '起点画面から遷移できる画面を階層で表示しています。',
+      exportHint: 'AI に渡すのは画面名と直接の遷移だけ。ボタンやリンク、共通メニューは図のノードや大量の線になりません。',
+      outLang: '出力の言語', guess: 'AI に業務グループと画面の役割も推測させる', guessHint: '名前を ID に置き換えている場合は使えません（名前がないと推測できないため）。', anon: '名前を ID に置き換える（機密保護）', withDesc: '説明欄も出力する',
+      anonHint: 'オンにすると画面名や説明は出力されず、S01 などの ID だけになります。AI が作った図は、下の「名前に戻す」で元の名前に戻せます。',
       dl: 'Markdown をダウンロード', copy: 'コピー', copied: 'コピーしました',
       restoreTitle: 'AI が作った図（Mermaid）を名前に戻す', restorePh: 'AI の回答（Mermaid コード）をここに貼り付け', restoreBtn: '名前に戻す',
       unsaved: '保存していない変更があります。',
@@ -74,9 +75,10 @@ const SMUI = (() => {
       to: '从这里可以去', opPh: '操作（例：按钮「登录」）', from: '从这些页面进入', add: '添加', remove: '删除',
       addPh: '选择要添加的跳转目标…', none: '无', pickLeft: '请在左边列表里选择画面。',
       viaMaster: () => '也可以从公共菜单进入', manual: '手动',
-      treeHint: '从起点画面出发，按层级显示能跳转到的画面。这部分会原样放进文档。',
-      outLang: '文档语言', guess: '让 AI 顺便推测业务分组和画面作用', guessHint: '名称换成 ID 时不可用（没有名称就无法推测）。', anon: '把名称换成 ID（保护机密）', withDesc: '导出说明栏',
-      anonHint: '打开后，模块名、画面名、程序名和说明都不会导出，只保留 M01、S01 这样的 ID。AI 生成的图可以用下面的「换回名称」恢复。',
+      treeHint: '从起点画面出发，按层级显示能跳转到的画面。',
+      exportHint: '给 AI 的内容只保留页面名称和直接跳转。按钮、链接和公共菜单不会变成图里的节点或满屏连线。',
+      outLang: '导出语言', guess: '让 AI 顺便推测业务分组和画面作用', guessHint: '名称换成 ID 时不可用（没有名称就无法推测）。', anon: '把名称换成 ID（保护机密）', withDesc: '附上页面说明',
+      anonHint: '打开后页面名和说明不会导出，只保留 S01 这样的 ID。AI 生成的图可以用下面的「换回名称」恢复。',
       dl: '下载 Markdown', copy: '复制', copied: '已复制',
       restoreTitle: '把 AI 生成的图（Mermaid）换回名称', restorePh: '把 AI 的回答（Mermaid 代码）粘贴到这里', restoreBtn: '换回名称',
       unsaved: '有未保存的修改。',
@@ -89,7 +91,7 @@ const SMUI = (() => {
   let tab = 0;
   let dirty = false;
   let selected = null; // screen key on the transitions tab
-  const ui = { mod: '', q: '', noTitle: false, excl: false, linkMod: '', linkQ: '', treeMod: '', anon: false, withDesc: true, guess: false, restoreIn: '', restoreOut: '' };
+  const ui = { mod: '', q: '', noTitle: false, excl: false, linkMod: '', linkQ: '', treeMod: '', anon: false, withDesc: false, guess: false, restoreIn: '', restoreOut: '' };
 
   try { lang = localStorage.getItem('sm-lang') || 'ja'; } catch {}
   const t = () => L[lang];
@@ -428,6 +430,7 @@ const SMUI = (() => {
     const rout = h('textarea', { class: 'restore', readOnly: true, value: ui.restoreOut });
     const copyOut = h('button', { onclick: (e) => copy(rout.value, e.target) }, x.copy);
     return h('div', { class: 'panel' },
+      h('p', { class: 'hint' }, x.exportHint),
       h('div', { class: 'filters' },
         h('label', {}, x.outLang + '：'),
         h('button', { class: lang === 'ja' ? 'on' : '', onclick: () => setLang('ja') }, '日本語'),

@@ -24,18 +24,15 @@ const SMReport = (() => {
       seen: '（↑ 既出）', toModule: (m) => `（→ ${m}）`, noLink: '遷移なし',
       noIn: 'どこからも遷移してこない画面（起点を除く）', noInNote: '廃止画面、外部から直接開く画面、または自動で検出できなかった遷移の可能性があります。',
       noTitle: '画面名を自動で取得できなかった画面（プログラム名で仮表示）',
+      aiTitle: 'AI に渡す画面遷移図の資料', aiPages: '画面', aiEdges: '画面から画面への直接遷移', aiExtra: '補足（図には入れない）',
       ai: (anon) => [
-        '上記の内容をもとに、以下の図を Mermaid 形式で作成してください。',
-        '',
-        '1. モジュール依存関係図（flowchart LR）：第 1 章のモジュールをノード、第 2 章の依存関係を矢印にする。',
-        '2. モジュールごとの画面遷移図（flowchart TD）：第 4 章の遷移をすべて矢印で表し、矢印のラベルに「操作」を書く。第 5 章のツリーの階層を参考に上から下へ配置する。',
-        '',
-        '守ってほしいこと：',
-        '- ノード ID は表の ID（M01、S01 …）をそのまま使う。',
-        anon ? '- ノードのラベルは ["S01"] のように ID だけにする（後で名称に戻すため）。' : '- ノードのラベルは ["S01 画面名"] の形式にする。',
-        '- 表にない画面や遷移を推測で追加しない。',
-        '- 画面数が多いモジュールは、図を分けてよい。',
-        '- 出力は Mermaid のコードブロックのみ。',
+        '以下の「画面」と「直接遷移」だけで、見やすい Mermaid の画面遷移図を作ってください。',
+        '- ノードは S 番号の画面だけ。ボタン・リンク・メニュー・操作名・モジュールをノードにしない。',
+        '- 矢印は「直接遷移」の画面ペアだけ。途中のノードや矢印上の文字は不要。',
+        '- 共通メニューの遷移は図に描かない。全画面から線を引くと読めなくなるため。',
+        anon ? '- ノードの表示は ID のみ（例: S01）。後で名前に戻します。' : '- ノードの表示は「S01 画面名」の形式。',
+        '- 書かれていない画面や矢印を追加しない。画面が多ければ図を分ける。',
+        '- Mermaid のコードブロックだけを出力する。',
       ],
       guess: [
         '',
@@ -64,17 +61,14 @@ const SMReport = (() => {
       seen: '（↑ 已出现）', toModule: (m) => `（→ ${m}）`, noLink: '没有跳转',
       noIn: '没有任何画面跳进来的画面（起点除外）', noInNote: '可能是废弃画面、从外部直接打开的画面，或者自动识别漏掉了跳转。',
       noTitle: '没能自动取到画面名的画面（暂用程序名）',
+      aiTitle: '给 AI 的页面跳转图资料', aiPages: '页面', aiEdges: '页面之间的直接跳转', aiExtra: '补充信息（不要画进图）',
       ai: (anon) => [
-        '请根据以上内容，用 Mermaid 生成下面的图。',
-        '',
-        '1. 模块依赖图（flowchart LR）：第 1 章的模块作为节点，第 2 章的依赖作为箭头。',
-        '2. 每个模块的画面跳转图（flowchart TD）：第 4 章的跳转全部画成箭头，箭头上写「操作」。参考第 5 章的树状层级从上到下排列。',
-        '',
-        '要求：',
-        '- 节点 ID 直接使用表中的 ID（M01、S01 …）。',
-        anon ? '- 节点标签只写 ID，例如 ["S01"]（之后要换回名称）。' : '- 节点标签用 ["S01 画面名"] 的格式。',
-        '- 不要推测添加表中没有的画面或跳转。',
-        '- 画面多的模块可以拆成几张图。',
+        '只根据下面的「页面」和「直接跳转」，画一张容易阅读的 Mermaid 页面跳转图。',
+        '- 节点只能是 S 编号的页面；按钮、链接、菜单、操作文字、模块都不能成为节点。',
+        '- 只给「直接跳转」中的页面对画箭头，不加中间节点，也不在箭头上写字。',
+        '- 公共菜单的跳转不要画线；从所有页面画到菜单目标会让图无法阅读。',
+        anon ? '- 节点只显示 ID（例如 S01），之后会把名称换回来。' : '- 节点显示为「S01 页面名」。',
+        '- 不要添加没有列出的页面或箭头。页面很多时可以拆图。',
         '- 只输出 Mermaid 代码块。',
       ],
       guess: [
@@ -219,88 +213,21 @@ const SMReport = (() => {
     };
   }
 
-  const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
-  const row = (cols) => '| ' + cols.map(cell).join(' | ') + ' |';
-  const table = (head, rows) => [row(head), row(head.map(() => '---')), ...rows.map(row)].join('\n');
-
-  function toMarkdown(st, { lang = 'ja', anon = false, withDesc = true, guess = false, date = new Date() } = {}) {
+  function toMarkdown(st, { lang = 'ja', anon = false, withDesc = false, guess = false } = {}) {
     const t = T[lang];
     const v = view(st);
-    const desc = withDesc && !anon;
-    const d = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-    const L = [];
-    L.push(`# ${t.title}`, '');
-    if (!anon) L.push(`- ${t.target}: ${st.rootName || ''}`);
-    L.push(`- ${t.date}: ${d}`, `- ${t.counts(v.mods.length, v.screens.length, v.edges.length)}`);
-    if (anon) L.push('', t.anonNote);
-    L.push('', t.iconLegend);
-
-    // 1. modules
-    L.push('', `## ${t.h1}`, '');
-    const mHead = anon ? [t.cId, t.cKind, t.cCount] : [t.cId, t.cMod, t.cKind, t.cLang, t.cCount];
-    if (desc) mHead.push(t.cDesc);
-    L.push(table(mHead, v.mods.map((m) => {
-      const n = v.screens.filter((s) => s.module === m.key).length;
-      const r = anon ? [m.id, t.kinds[m.kind] || m.kind, n] : [m.id, m.name, t.kinds[m.kind] || m.kind, m.lang, n];
-      if (desc) r.push(m.desc);
-      return r;
-    })));
-
-    // 2. dependencies
-    L.push('', `## ${t.h2}`, '');
-    const deps = v.mods.flatMap((m) => m.deps.filter((k) => v.modMap.has(k)).map((k) => [label(m, anon), label(v.modMap.get(k), anon)]));
-    L.push(deps.length ? table([t.cUser, t.cUsed], deps) : t.none);
-
-    // 3. screens per module
-    L.push('', `## ${t.h3}`);
-    for (const m of v.mods) {
-      const mine = v.screens.filter((s) => s.module === m.key);
-      if (!mine.length) continue;
-      L.push('', `### ${label(m, anon)}`, '');
-      const head = anon ? [t.cId, t.cEntry] : [t.cId, t.cName, t.cProg, t.cEntry];
-      if (desc) head.push(t.cDesc);
-      L.push(table(head, mine.map((s) => {
-        const r = anon ? [s.id, s.entry ? '○' : ''] : [s.id, s.name, s.program, s.entry ? '○' : ''];
-        if (desc) r.push(s.desc);
-        return r;
-      })));
+    const L = [`# ${t.aiTitle}`, '', ...t.ai(anon), '', `## ${t.aiPages}`, ''];
+    L.push(...v.screens.map((s) => `- ${label(s, anon)}`));
+    L.push('', `## ${t.aiEdges}`, '');
+    const pairs = [...new Set(v.edges.map((e) => `${v.sk.get(e.from).id} → ${v.sk.get(e.to).id}`))].sort();
+    L.push(...(pairs.length ? pairs.map((pair) => `- ${pair}`) : [t.none]));
+    if (!anon && (withDesc || guess)) {
+      L.push('', `## ${t.aiExtra}`, '');
+      L.push(...v.screens.filter((s) => (withDesc && s.desc) || guess).map((s) =>
+        `- ${s.id}: ${[guess ? s.program : '', withDesc ? s.desc : ''].filter(Boolean).join(' / ')}`));
     }
-
-    // 4. transitions
-    L.push('', `## ${t.h4}`);
-    for (const m of v.mods) {
-      const mine = v.screens.filter((s) => s.module === m.key && v.out.get(s.key).length);
-      if (!mine.length) continue;
-      L.push('', `### ${label(m, anon)}`, '');
-      L.push(table([t.cScreen, t.cOp, t.cTo], mine.flatMap((s) => v.out.get(s.key).map((x, i) => [i ? '〃' : label(s, anon), opDisplay(v.edgeMap.get(s.key + '|' + x.key), lang, anon), label(x, anon)]))));
-    }
-    if (v.masters.length) {
-      L.push('', `### ${t.master}`, '');
-      for (const ms of v.masters) {
-        L.push(`- **${anon ? t.masterLabel(ms.no) : ms.name}**（${label(v.modMap.get(ms.module), anon)}）：${t.masterNote(ms.users.length)}`);
-        for (const x of ms.targets) {
-          const op = opDisplay({ triggers: (ms.triggers || {})[x.key] }, lang, anon);
-          L.push(`  - ${op ? op + ' → ' : ''}${label(x, anon)}`);
-        }
-      }
-    }
-
-    // 5. tree
-    L.push('', `## ${t.h5}`, '', t.treeNote);
-    for (const tr of trees(st, lang, anon)) L.push('', `### ${label(tr.module, anon)}`, '', '```text', ...tr.lines, '```');
-
-    // 6. to check
-    const is = issues(st);
-    L.push('', `## ${t.h6}`, '', `### ${t.noIn}`, '');
-    if (is.noIncoming.length) L.push(t.noInNote, '', ...is.noIncoming.map((s) => `- ${label(s, anon)}`));
-    else L.push(t.none);
-    if (!anon) {
-      L.push('', `### ${t.noTitle}`, '');
-      L.push(is.noTitle.length ? is.noTitle.map((s) => `- ${s.id} ${s.program}`).join('\n') : t.none);
-    }
-
-    // 7. instructions for the AI
-    L.push('', `## ${t.h7}`, '', ...t.ai(anon), ...(guess && !anon ? t.guess : []), '');
+    if (guess && !anon) L.push(...t.guess);
+    L.push('');
     return L.join('\n');
   }
 
