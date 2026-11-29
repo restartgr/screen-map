@@ -383,7 +383,7 @@ const SMUI = (() => {
             oninput: (ev) => { o.e.op = ev.target.value; touch(); } }) : (SMReport.opText(o.e, lang) || x.manual)),
         editing ? h('div', { class: 'relation-actions' },
           h('button', { class: 'x', title: x.remove, onclick: () => { S.edges = S.edges.filter((e) => e !== o.e); touch(); fillList(); fillDetail(); } }, '×')) : null)) : [h('p', { class: 'muted' }, x.none)];
-      detail.replaceChildren(
+      detail.replaceChildren(...[
         h('div', { class: 'focus-screen' }, h('span', { class: 'id' }, s.id), h('strong', {}, s.name),
           h('button', { class: 'edit-toggle', onclick: () => { editing = !editing; fillDetail(); } }, editing ? x.doneEdit : x.editLinks)),
         h('div', { class: 'relation-grid' },
@@ -394,7 +394,7 @@ const SMUI = (() => {
           if (!sel.value) return;
           S.edges.push({ from: s.key, to: sel.value, auto: false, triggers: [] });
           touch(); fillList(); fillDetail();
-        } }, x.add)) : null);
+        } }, x.add)) : null].filter(Boolean));
     };
     fillList();
     fillDetail();
