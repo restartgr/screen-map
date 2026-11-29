@@ -110,20 +110,25 @@ const SMCore = (() => {
 
   const allMatches = (re, text) => Array.from(text.matchAll(re));
 
-  // Identifiers that may point to another form, e.g. "New FrmOrder", "FrmOrder.Show()", "ShowForm(Of FrmOrder)".
+  // Identifiers that may point to a displayed form. Construction alone is not a transition.
   function formRefs(code) {
     code = code.replace(/"(?:[^"\\\n]|\\.)*"/g, '""'); // text inside strings is not a transition
     const names = new Set();
     const pats = [
-      /\bNew\s+([\w.]+)/gi,
+      /\bNew\s+([\w.]+)\s*(?:\([^)]*\))?\s*\.\s*(?:Show|ShowDialog)\b/gi,
       /\b([\w.]+)\s*\.\s*(?:Show|ShowDialog)\b/gi,
-      /\bMy\.Forms\.(\w+)/gi,
-      /\b(?:GetType|typeof)\s*\(\s*([\w.]+)\s*\)/gi,
-      /\(\s*Of\s+([\w.]+)\s*\)/gi,
-      /<\s*([\w.]+)\s*>\s*\(/g,
-      /^\s*Load\s+(\w+)\s*$/gim, // VB6
+      /\bShowForm\s*\(\s*Of\s+([\w.]+)\s*\)/gi,
+      /\bShowForm\s*<\s*([\w.]+)\s*>\s*\(/g,
     ];
     for (const re of pats) for (const m of allMatches(re, code)) names.add(lastSeg(m[1]).toLowerCase());
+    const bindings = [
+      /\b(?:Dim|Using)\s+(\w+)\s+As\s+New\s+([\w.]+)/gi,
+      /\b(\w+)\s*=\s*(?:New|new)\s+([\w.]+)/g,
+    ];
+    for (const re of bindings) for (const m of allMatches(re, code)) {
+      const shown = new RegExp('\\b' + m[1] + '\\s*\\.\\s*(?:Show|ShowDialog)\\b', 'i');
+      if (shown.test(code)) names.add(lastSeg(m[2]).toLowerCase());
+    }
     return names;
   }
 
@@ -554,12 +559,6 @@ const SMCore = (() => {
 
     // ASP.NET: loginUrl / defaultUrl / defaultDocument, else Default.aspx / Login.aspx at web root
     const aspxByLower = new Map([...screens.values()].filter((s) => s.kind === 'aspx').map((s) => [s.file.toLowerCase(), s]));
-    const aspxByBase = new Map();
-    for (const s of aspxByLower.values()) {
-      const b = basename(s.file).toLowerCase();
-      if (!aspxByBase.has(b)) aspxByBase.set(b, []);
-      aspxByBase.get(b).push(s);
-    }
     function resolveAspx(raw, fromPath) {
       const u = norm(raw.split(/[?#]/)[0]);
       const root = webRootOf(fromPath);
@@ -575,12 +574,7 @@ const SMCore = (() => {
           if (aspxByLower.has(v.toLowerCase())) return aspxByLower.get(v.toLowerCase());
         }
       }
-      if (!/\.aspx$/i.test(u)) return null;
-      const list = aspxByBase.get(basename(u).toLowerCase()) || [];
-      if (list.length === 1) return list[0];
-      const mod = moduleOf(fromPath);
-      const same = list.filter((s) => s.module === mod);
-      return same.length === 1 ? same[0] : null;
+      return null;
     }
     for (const f of webConfigs) {
       const urls = [
@@ -607,7 +601,7 @@ const SMCore = (() => {
     const addEdge = (from, to, trigs) => {
       if (from === to || !screens.has(from) || !screens.has(to)) return;
       const k = from + '|' + to;
-      if (!edges.has(k)) edges.set(k, { from, to, auto: true, triggers: [] });
+      if (!edges.has(k)) edges.set(k, { from, to, auto: true, verified: false, triggers: [] });
       const e = edges.get(k);
       for (const t of trigs) if (!e.triggers.some((x) => trigKey(x) === trigKey(t))) e.triggers.push(t);
     };
@@ -655,7 +649,7 @@ const SMCore = (() => {
     }
 
     // 5b. ASP.NET: links in markup, redirects in code-behind, URL constants, user controls (.ascx)
-    const urlConsts = new Map(); // lower identifier -> [raw url]
+    const urlConsts = new Map(); // lower identifier -> [{url, from, module}]
     for (const f of ofExt('vb', 'cs')) {
       const pats = [
         /\b(?:Const|ReadOnly)\s+(\w+)\s+As\s+String\s*=\s*"([^"]*\.aspx[^"]*)"/gi,
@@ -665,15 +659,23 @@ const SMCore = (() => {
       for (const re of pats) for (const m of allMatches(re, f.code)) {
         const k = m[1].toLowerCase();
         if (!urlConsts.has(k)) urlConsts.set(k, []);
-        urlConsts.get(k).push({ url: m[2], from: f.path });
+        urlConsts.get(k).push({ url: m[2], from: f.path, module: moduleOf(f.path) });
       }
     }
-    // URLs used in a piece of code: literals + constants referenced by identifier
-    function codeUrls(code) {
-      const out = aspxTokens(code);
-      if (urlConsts.size) {
-        const ids = new Set(allMatches(/[A-Za-z_]\w*/g, code).map((m) => m[0].toLowerCase()));
-        for (const id of ids) if (urlConsts.has(id)) for (const c of urlConsts.get(id)) out.push(c.url);
+    // Only navigation operations count. An arbitrary URL string or constant use is not a transition.
+    function codeUrls(code, source) {
+      const out = [];
+      const nav = /\b(?:Response\.(?:Redirect|RedirectPermanent)|Server\.(?:Transfer|Execute)|(?:NavigateUrl|PostBackUrl)\s*=)\s*(?:\(\s*)?([^\r\n;)]*)/gi;
+      for (const m of allMatches(nav, code)) {
+        const arg = m[1];
+        out.push(...aspxTokens(arg));
+        for (const id of new Set(allMatches(/[A-Za-z_]\w*/g, arg).map((x) => x[0].toLowerCase()))) {
+          const candidates = urlConsts.get(id) || [];
+          const local = candidates.filter((c) => c.from === source.path);
+          const sameModule = candidates.filter((c) => c.module === moduleOf(source.path));
+          const chosen = local.length === 1 ? local[0] : sameModule.length === 1 ? sameModule[0] : candidates.length === 1 ? candidates[0] : null;
+          if (chosen) out.push(chosen.url);
+        }
       }
       return out;
     }
@@ -694,12 +696,12 @@ const SMCore = (() => {
         const ctx = { controls, wiring, selfName: '' };
         const { procs, outside } = procsOf(pt.cb);
         for (const proc of procs) {
-          const urls = codeUrls(proc.body);
+          const urls = codeUrls(proc.body, pt.cb);
           if (!urls.length) continue;
           const trigs = procTriggers(proc, procs, ctx);
           for (const raw of urls) for (const trig of trigs) out.push({ raw, trig, from: path });
         }
-        for (const raw of codeUrls(outside)) out.push({ raw, trig: { type: 'other', label: '' }, from: path });
+        for (const raw of codeUrls(outside, pt.cb)) out.push({ raw, trig: { type: 'other', label: '' }, from: path });
       }
       // registered user controls
       for (const r of allMatches(/<%@\s*Register\b[^%]*%>/gi, pt.f.text)) {
@@ -733,7 +735,11 @@ const SMCore = (() => {
         const list = targets.get(t.key);
         if (!list.some((x) => trigKey(x) === trigKey(l.trig))) list.push(l.trig);
       }
-      const users = [...screens.values()].filter((s) => s.masterFile && basename(norm(s.masterFile)).toLowerCase() === basename(f.path).toLowerCase()).map((s) => s.key);
+      const users = [...screens.values()].filter((s) => {
+        if (!s.masterFile) return false;
+        const p = s.masterFile.startsWith('~/') ? join(webRootOf(s.file), s.masterFile.slice(2)) : join(dirname(s.file), s.masterFile);
+        return p.toLowerCase() === f.path.toLowerCase();
+      }).map((s) => s.key);
       if (targets.size) {
         const triggers = {};
         for (const [k, list] of targets) triggers[k] = list.some((t) => t.type !== 'other') ? list.filter((t) => t.type !== 'other') : list;

@@ -11,6 +11,8 @@ const SMReport = (() => {
       anonNote: '※ 機密保護のため、モジュール名・画面名は ID に置き換えています。',
       h1: '1. モジュール一覧', h2: '2. モジュール間の依存関係', h3: '3. 画面一覧', h4: '4. 画面遷移',
       h5: '5. 画面遷移ツリー', h6: '6. 要確認', h7: '7. AI への依頼',
+      reviewTransitions: '未確認の自動推定遷移', reviewNote: '⚠ はコードから推定した遷移です。実際の操作で確認し、誤りは画面遷移マップで削除してください。',
+      iconLegend: '操作アイコン：▣ ボタン / 🔗 リンク / ☰ メニュー / ▤ 一覧 / ⌨ キー / ⟳ 自動 / ↗ その他。⚠ は未確認。',
       cId: 'ID', cMod: 'モジュール名', cKind: '種類', cLang: '言語', cCount: '画面数', cDesc: '説明',
       cUser: '利用する側', cUsed: '利用される側', cScreen: '画面', cName: '画面名', cProg: 'プログラム名',
       cEntry: '起点', cTo: '遷移先', cOp: '操作', none: 'なし',
@@ -33,6 +35,7 @@ const SMReport = (() => {
         '- ノード ID は表の ID（M01、S01 …）をそのまま使う。',
         anon ? '- ノードのラベルは ["S01"] のように ID だけにする（後で名称に戻すため）。' : '- ノードのラベルは ["S01 画面名"] の形式にする。',
         '- 表にない画面や遷移を推測で追加しない。',
+        '- ⚠ の遷移は未確認。図では点線にし、確定した遷移と区別する。',
         '- 画面数が多いモジュールは、図を分けてよい。',
         '- 出力は Mermaid のコードブロックのみ。',
       ],
@@ -50,6 +53,8 @@ const SMReport = (() => {
       anonNote: '※ 为保护机密，模块名和画面名已替换为 ID。',
       h1: '1. 模块一览', h2: '2. 模块之间的依赖', h3: '3. 画面一览', h4: '4. 画面跳转',
       h5: '5. 画面跳转树', h6: '6. 需要确认', h7: '7. 给 AI 的指令',
+      reviewTransitions: '尚未确认的自动推断跳转', reviewNote: '⚠ 表示根据代码推断。请在实际操作中核对，错误的关联可在页面跳转图中删除。',
+      iconLegend: '操作图标：▣ 按钮 / 🔗 链接 / ☰ 菜单 / ▤ 列表 / ⌨ 功能键 / ⟳ 自动 / ↗ 其他。⚠ 表示尚未确认。',
       cId: 'ID', cMod: '模块名', cKind: '种类', cLang: '语言', cCount: '画面数', cDesc: '说明',
       cUser: '依赖方', cUsed: '被依赖方', cScreen: '画面', cName: '画面名', cProg: '程序名',
       cEntry: '起点', cTo: '可以跳转到', cOp: '操作', none: '无',
@@ -72,6 +77,7 @@ const SMReport = (() => {
         '- 节点 ID 直接使用表中的 ID（M01、S01 …）。',
         anon ? '- 节点标签只写 ID，例如 ["S01"]（之后要换回名称）。' : '- 节点标签用 ["S01 画面名"] 的格式。',
         '- 不要推测添加表中没有的画面或跳转。',
+        '- 带 ⚠ 的跳转尚未确认；图中用虚线表示，与确认过的跳转区分。',
         '- 画面多的模块可以拆成几张图。',
         '- 只输出 Mermaid 代码块。',
       ],
@@ -120,6 +126,13 @@ const SMReport = (() => {
     const seen = new Set();
     const list = (e.triggers || []).map((tr) => trigText(tr, lang, anon)).filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
     return list.join('／');
+  }
+  const OP_ICONS = { button: '▣', link: '🔗', menu: '☰', list: '▤', key: '⌨', load: '⟳', other: '↗' };
+  function opDisplay(e, lang, anon = false) {
+    if (!e) return '';
+    const icons = [...new Set((e.triggers || []).map((tr) => OP_ICONS[tr.type] || OP_ICONS.other))];
+    const mark = e.auto && !e.verified ? ' ⚠' : '';
+    return (icons.length ? icons.join('') : '↗') + ' ' + opText(e, lang, anon) + mark;
   }
 
   // Text tree for one module.
@@ -175,7 +188,7 @@ const SMReport = (() => {
     function children(s, prefix) {
       shown.add(s.key);
       const kids = v.out.get(s.key).filter((k) => k !== s);
-      kids.forEach((k, i) => node(k, prefix, i === kids.length - 1, s.key, opText(v.edgeMap.get(s.key + '|' + k.key), lang, anon)));
+      kids.forEach((k, i) => node(k, prefix, i === kids.length - 1, s.key, opDisplay(v.edgeMap.get(s.key + '|' + k.key), lang, anon)));
     }
     for (const b of blocks) {
       if (lines.length) lines.push('');
@@ -185,7 +198,8 @@ const SMReport = (() => {
       } else {
         const ms = b.master;
         lines.push(`[${t.master}] ${anon ? t.masterLabel(ms.no) : ms.name}`);
-        ms.targets.forEach((k, i) => node(k, '', i === ms.targets.length - 1, 'master:' + ms.no, opText({ triggers: (ms.triggers || {})[k.key] }, lang, anon)));
+        ms.targets.forEach((k, i) => node(k, '', i === ms.targets.length - 1, 'master:' + ms.no,
+          opDisplay({ triggers: (ms.triggers || {})[k.key], auto: true, verified: !!ms.verifiedTargets?.[k.key] }, lang, anon)));
       }
     }
     if (isolated.length) {
@@ -224,6 +238,7 @@ const SMReport = (() => {
     if (!anon) L.push(`- ${t.target}: ${st.rootName || ''}`);
     L.push(`- ${t.date}: ${d}`, `- ${t.counts(v.mods.length, v.screens.length, v.edges.length)}`);
     if (anon) L.push('', t.anonNote);
+    L.push('', t.iconLegend);
 
     // 1. modules
     L.push('', `## ${t.h1}`, '');
@@ -262,14 +277,14 @@ const SMReport = (() => {
       const mine = v.screens.filter((s) => s.module === m.key && v.out.get(s.key).length);
       if (!mine.length) continue;
       L.push('', `### ${label(m, anon)}`, '');
-      L.push(table([t.cScreen, t.cOp, t.cTo], mine.flatMap((s) => v.out.get(s.key).map((x, i) => [i ? '〃' : label(s, anon), opText(v.edgeMap.get(s.key + '|' + x.key), lang, anon), label(x, anon)]))));
+      L.push(table([t.cScreen, t.cOp, t.cTo], mine.flatMap((s) => v.out.get(s.key).map((x, i) => [i ? '〃' : label(s, anon), opDisplay(v.edgeMap.get(s.key + '|' + x.key), lang, anon), label(x, anon)]))));
     }
     if (v.masters.length) {
       L.push('', `### ${t.master}`, '');
       for (const ms of v.masters) {
         L.push(`- **${anon ? t.masterLabel(ms.no) : ms.name}**（${label(v.modMap.get(ms.module), anon)}）：${t.masterNote(ms.users.length)}`);
         for (const x of ms.targets) {
-          const op = opText({ triggers: (ms.triggers || {})[x.key] }, lang, anon);
+          const op = opDisplay({ triggers: (ms.triggers || {})[x.key], auto: true, verified: !!ms.verifiedTargets?.[x.key] }, lang, anon);
           L.push(`  - ${op ? op + ' → ' : ''}${label(x, anon)}`);
         }
       }
@@ -284,6 +299,12 @@ const SMReport = (() => {
     L.push('', `## ${t.h6}`, '', `### ${t.noIn}`, '');
     if (is.noIncoming.length) L.push(t.noInNote, '', ...is.noIncoming.map((s) => `- ${label(s, anon)}`));
     else L.push(t.none);
+    const pending = v.edges.filter((e) => e.auto && !e.verified);
+    const pendingMasters = v.masters.flatMap((ms) => ms.targets.filter((x) => !ms.verifiedTargets?.[x.key])
+      .map((x) => `- ${anon ? t.masterLabel(ms.no) : ms.name} → ${label(x, anon)}`));
+    L.push('', `### ${t.reviewTransitions}`, '', t.reviewNote, '');
+    L.push(pending.length || pendingMasters.length
+      ? [...pending.map((e) => `- ${label(v.sk.get(e.from), anon)} → ${label(v.sk.get(e.to), anon)}`), ...pendingMasters].join('\n') : t.none);
     if (!anon) {
       L.push('', `### ${t.noTitle}`, '');
       L.push(is.noTitle.length ? is.noTitle.map((s) => `- ${s.id} ${s.program}`).join('\n') : t.none);
@@ -302,7 +323,7 @@ const SMReport = (() => {
       .replace(/"([MS]\d+)"/g, (all, id) => (names.has(id) ? `"${id} ${names.get(id)}"` : all));
   }
 
-  return { T, view, trees, issues, toMarkdown, restoreNames, opText };
+  return { T, view, trees, issues, toMarkdown, restoreNames, opText, opDisplay };
 })();
 
 if (typeof module !== 'undefined') module.exports = SMReport;

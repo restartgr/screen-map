@@ -10,18 +10,22 @@
 
 ## 用法
 
-1. 双击 `screen-map.html` → 「プロジェクトのフォルダを選ぶ」→ 选择有 .sln 的文件夹
-2. ②〜④：修改模块名、画面名、说明；增删跳转；取消不需要的模块和画面
-3. 中途可以点「作業を保存」，保存成 .json，下次用「保存した作業ファイルを開く」继续
-4. ⑥：导出 Markdown，交给 ChatGPT / Claude 生成 Mermaid 图
-   - 需要保密时打开「名前を ID に置き換える」，AI 生成的图再用「名前に戻す」把名称换回来
+1. 双击 `screen-map.html`，选择有 `.sln` 的文件夹。
+2. 在「画面遷移マップ」中点选页面，查看来源、去向与触发操作。自动推断的跳转带 ⚠；核对后勾选「確認済み」，误判可直接删除。模块与画面的批量编辑、完整树状图在下方可展开。
+3. 导出 Markdown。操作同时显示图标和文字；未确认跳转仍带 ⚠。可以把文档交给 ChatGPT / Claude 生成 Mermaid 图，也可以直接用文档。
+
+中途可以点「作業を保存」下载 `.json`，下次打开继续。需要保密时打开「名前を ID に置き換える」；AI 生成的图可在本机用「名前に戻す」恢复名称。
+
+## 准确性
+
+这是静态代码分析，能帮助快速找出候选关系，但不能证明运行时一定发生跳转。动态路由、反射、数据库或配置驱动的页面，以及条件分支，都可能漏报或误报。工具会标记自动推断的关系，供人工核对；超过 5 MB 的文件会跳过并提示。接入大模型也不能代替运行验证，因此工具保持离线，AI 仅通过用户主动导出的文档参与后续整理。
 
 ## 能识别的内容
 
 | 种类 | 画面名 | 跳转 | 起点 |
 |---|---|---|---|
-| VB.NET / C# WinForms | `Me.Text` / `this.Text`，`lblTitle.Text` | `New FrmX`、`FrmX.Show/ShowDialog`、`My.Forms.FrmX`、`ShowForm(Of FrmX)` | `MainForm`、`StartupObject`、`Application.Run` |
-| VB6 | `.frm` 的 `Caption` | `frmX.Show`、`Load frmX` | `.vbp` 的 `Startup` |
+| VB.NET / C# WinForms | `Me.Text` / `this.Text`，`lblTitle.Text` | `FrmX.Show/ShowDialog`、创建后调用 `Show/ShowDialog`、`ShowForm(Of FrmX)` | `MainForm`、`StartupObject`、`Application.Run` |
+| VB6 | `.frm` 的 `Caption` | `frmX.Show` | `.vbp` 的 `Startup` |
 | ASP.NET WebForms | `Title=`、`<title>`、`Page.Title`、`lblTitle` | 代码和标记里的 `*.aspx`、URL 常量、用户控件、母版页菜单 | `loginUrl` / `defaultUrl` / `Default.aspx` |
 | 模块 | `.sln` / `.vbproj` / `.csproj` / `.vbp` / Web 站点 | `ProjectReference`、对自家 DLL 的 `Reference` | |
 
@@ -46,5 +50,6 @@
 ```bash
 node test/run.mjs test/fixtures/Sample          # 树状图
 node test/run.mjs test/fixtures/Sample --md     # Markdown
+node test/check.mjs                             # 回归断言
 node test/stress.mjs                            # 500 画面 / 每个文件约 200KB
 ```

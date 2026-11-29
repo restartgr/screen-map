@@ -7,7 +7,7 @@ const SMUI = (() => {
     ja: {
       app: '画面遷移 説明書メーカー',
       privacy: 'ネット接続なし：コードはこのパソコンの中だけで読み込みます',
-      tabs: ['① 読み込み', '② モジュール', '③ 画面', '④ 遷移', '⑤ ツリー', '⑥ 出力'],
+      tabs: ['① 読み込み', '② 画面遷移マップ', '③ 出力'],
       pick: 'プロジェクトのフォルダを選ぶ',
       pickHint: 'ソリューション（.sln）があるフォルダ、またはその上のフォルダを選んでください。サブフォルダもすべて読み込みます。',
       pickWarn: 'ブラウザに「アップロード」「ファイルの閲覧を許可」などと表示されますが、どこにも送信されません。このページの中で読むだけです。',
@@ -16,10 +16,15 @@ const SMUI = (() => {
       analyzing: '解析中…',
       done: (f, m, s, e) => `読み込み完了：${f} ファイル → モジュール ${m}・画面 ${s}・遷移 ${e}`,
       sjis: (n) => `Shift_JIS のファイル ${n} 件を自動で変換しました。`,
+      skipped: (n) => `5 MB を超えるファイル ${n} 件は解析対象外です。遷移が欠ける可能性があります。`,
       noScreen: '画面が見つかりませんでした。フォルダが正しいか確認してください。',
       unresolved: (n) => `行き先の画面が見つからなかったリンク ${n} 件（外部サイトや削除済み画面の可能性）`,
-      next: '次へ：モジュールを確認 →',
-      steps: '使い方：① フォルダを読み込む → ②〜④ 名前・説明・遷移を確認して修正 → ⑥ Markdown を出力して AI に渡す。途中で「作業を保存」すれば、後で続きから再開できます。',
+      next: '画面遷移マップを見る →',
+      steps: 'フォルダを読み込むと画面同士のつながりが表示されます。推定された遷移を確認・修正してから出力してください。作業は JSON で保存できます。',
+      mapHint: '左から画面を選ぶと、前後の画面と操作が見えます。⚠ はコードからの推定です。実際の動作を確認したら「確認済み」にしてください。',
+      advanced: 'モジュール・画面をまとめて編集', treePreview: '全体の遷移ツリーを見る',
+      verify: '確認済み', inferred: 'コードから推定',
+      aiNote: 'AI は任意です。⚠ の遷移は未確認のため、図でも点線として区別してください。コードは自動送信されません。',
       save: '作業を保存', saved: '保存しました',
       cId: 'ID', cMod: 'モジュール名', cKind: '種類', cLang: '言語', cCount: '画面数', cDeps: '依存先', cInc: '対象', cDesc: '説明（業務上の意味など）',
       cName: '画面名', cProg: 'プログラム名', cFile: 'ファイル', cModule: 'モジュール', cEntry: '起点',
@@ -40,7 +45,7 @@ const SMUI = (() => {
     zh: {
       app: '画面跳转 说明文档生成器',
       privacy: '不联网：代码只在这台电脑里读取',
-      tabs: ['① 读取', '② 模块', '③ 画面', '④ 跳转', '⑤ 树状图', '⑥ 导出'],
+      tabs: ['① 读取', '② 页面跳转图', '③ 导出'],
       pick: '选择项目文件夹',
       pickHint: '请选择有解决方案（.sln）的文件夹，或者它的上一级文件夹。子文件夹会全部读取。',
       pickWarn: '浏览器可能会显示「上传」「允许查看文件」之类的提示，但不会发送到任何地方，只是在这个页面里读取。',
@@ -49,10 +54,15 @@ const SMUI = (() => {
       analyzing: '解析中…',
       done: (f, m, s, e) => `读取完成：${f} 个文件 → 模块 ${m}・画面 ${s}・跳转 ${e}`,
       sjis: (n) => `已自动转换 ${n} 个 Shift_JIS 编码的文件。`,
+      skipped: (n) => `${n} 个超过 5 MB 的文件未参与解析，跳转关系可能不完整。`,
       noScreen: '没有找到画面，请确认文件夹是否正确。',
       unresolved: (n) => `有 ${n} 个链接找不到目标画面（可能是外部网站或已删除的画面）`,
-      next: '下一步：确认模块 →',
-      steps: '用法：① 读取文件夹 → ②〜④ 确认并修改名称、说明、跳转 → ⑥ 导出 Markdown 交给 AI。中途点「保存进度」，下次可以接着改。',
+      next: '查看页面跳转图 →',
+      steps: '读取文件夹后直接查看页面之间的关联。请核对并修正自动推断的跳转，再导出文档。进度可以保存为 JSON。',
+      mapHint: '从左侧选择页面，就能看到来源、去向和触发操作。⚠ 表示代码推断；核对实际行为后可标记“已确认”。',
+      advanced: '批量编辑模块和页面', treePreview: '查看完整跳转树',
+      verify: '已确认', inferred: '代码推断',
+      aiNote: '大模型是可选的。⚠ 跳转尚未核对，生成图时应以虚线区分。工具不会自动发送代码。',
       save: '保存进度', saved: '已保存',
       cId: 'ID', cMod: '模块名', cKind: '种类', cLang: '语言', cCount: '画面数', cDeps: '依赖', cInc: '包含', cDesc: '说明（业务含义等）',
       cName: '画面名', cProg: '程序名', cFile: '文件', cModule: '模块', cEntry: '起点',
@@ -177,10 +187,11 @@ const SMUI = (() => {
   // Also used by tests: files = [{path, text}]
   function loadFiles(files, root, meta = {}) {
     const r = SMCore.analyze(files);
-    S = { rootName: root, ...r, loadInfo: { files: files.length, sjis: meta.sjis || 0, at: new Date().toISOString() } };
+    S = { rootName: root, ...r, loadInfo: { files: files.length, sjis: meta.sjis || 0, skipped: meta.skipped || 0, at: new Date().toISOString() } };
     dirty = true;
-    selected = null;
-    renderAll();
+    ui.linkMod = ''; ui.linkQ = '';
+    selected = S.screens.find((s) => s.include && s.entry)?.key || S.screens.find((s) => s.include)?.key || null;
+    setTab(1);
   }
 
   async function pickFolder() {
@@ -203,8 +214,8 @@ const SMUI = (() => {
       delete data.app; delete data.version;
       S = data;
       dirty = false;
-      selected = null;
-      renderAll();
+      ui.linkMod = ''; ui.linkQ = '';
+      selected = S.screens.find((s) => s.include && s.entry)?.key || S.screens.find((s) => s.include)?.key || null;
       setTab(1);
     } catch {
       alert(t().badJson);
@@ -225,10 +236,25 @@ const SMUI = (() => {
     tabs.replaceChildren(...t().tabs.map((name, i) => h('button', {
       class: 'tab' + (i === tab ? ' on' : ''), disabled: i > 0 && !S, onclick: () => setTab(i),
     }, name)));
-    const views = [renderLoad, renderModules, renderScreens, renderLinks, renderTree, renderOutput];
+    const views = [renderLoad, renderMap, renderOutput];
     $('view').replaceChildren(views[tab]());
   }
   function setTab(i) { tab = i; renderAll(); window.scrollTo(0, 0); }
+
+  function renderMap() {
+    const x = t();
+    const disclosure = (label, contents) => {
+      const summary = h('summary', {}, label);
+      const box = h('details', { class: 'panel advanced' }, summary);
+      box.addEventListener('toggle', () => box.replaceChildren(summary, ...(box.open ? contents() : [])));
+      return box;
+    };
+    return h('div', {},
+      h('p', { class: 'lead map-hint' }, x.mapHint),
+      renderLinks(),
+      disclosure(x.advanced, () => [renderModules(), renderScreens()]),
+      disclosure(x.treePreview, () => [renderTree()]));
+  }
 
   function renderLoad() {
     const x = t();
@@ -250,6 +276,7 @@ const SMUI = (() => {
       box.append(h('div', { class: 'result' },
         h('p', { class: 'ok' }, x.done(info.files ?? '-', S.modules.length, S.screens.length, S.edges.length)),
         info.sjis ? h('p', {}, x.sjis(info.sjis)) : null,
+        info.skipped ? h('p', { class: 'warn' }, x.skipped(info.skipped)) : null,
         S.screens.length ? null : h('p', { class: 'warn' }, x.noScreen),
         S.unresolved?.length ? h('details', {}, h('summary', {}, x.unresolved(S.unresolved.length)),
           h('ul', { class: 'small' }, S.unresolved.slice(0, 200).map((u) => h('li', {}, `${u.raw}（${u.count}）`)))) : null,
@@ -313,11 +340,13 @@ const SMUI = (() => {
 
   function renderLinks() {
     const x = t();
+    const icons = { button: '▣', link: '🔗', menu: '☰', list: '▤', key: '⌨', load: '⟳', other: '↗' };
+    const opIcon = (e) => icons[e.triggers?.[0]?.type] || '↗';
     const list = h('div', { class: 'list' });
     const detail = h('div', { class: 'detail' });
     const outCount = (k) => S.edges.filter((e) => e.from === k).length;
     const fillList = () => {
-      const items = S.screens.filter((s) => s.include && (!ui.linkMod || s.module === ui.linkMod) && matchQ(s, ui.linkQ));
+      const items = S.screens.filter((s) => s.include && modOf(s.module)?.include && (!ui.linkMod || s.module === ui.linkMod) && matchQ(s, ui.linkQ));
       list.replaceChildren(...items.map((s) => h('button', {
         class: 'item' + (s.key === selected ? ' on' : ''), onclick: () => { selected = s.key; fillList(); fillDetail(); },
       }, h('span', { class: 'id' }, s.id), ' ', s.name, h('span', { class: 'count' }, '→ ' + outCount(s.key)))));
@@ -334,26 +363,39 @@ const SMUI = (() => {
           const opts = options.filter((o) => o.module === m.key);
           return opts.length ? h('optgroup', { label: `${m.id} ${m.name}` }, opts.map((o) => h('option', { value: o.key }, scrLabel(o)))) : null;
         }));
+      const go = (target) => { selected = target.key; fillList(); fillDetail(); };
+      const sourceCards = ins.length ? ins.map((o) => h('div', { class: 'relation-card' },
+        h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
+        h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ', SMReport.opText(o.e, lang) || (o.e.auto ? x.inferred : x.manual),
+          o.e.auto && !o.e.verified ? h('span', { class: 'unverified', title: x.inferred }, ' ⚠') : null))) : [h('p', { class: 'muted' }, x.none)];
+      const targetCards = outs.length ? outs.map((o) => h('div', { class: 'relation-card' },
+        h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
+        h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ',
+          h('input', { class: 'op', value: SMReport.opText(o.e, lang), placeholder: x.opPh, title: x.opPh,
+            oninput: (ev) => { o.e.op = ev.target.value; touch(); } })),
+        h('div', { class: 'relation-actions' },
+          h('label', {}, h('input', { type: 'checkbox', checked: !!o.e.verified,
+            onchange: (ev) => { o.e.verified = ev.target.checked; touch(); fillList(); fillDetail(); } }), ' ' + x.verify),
+          o.e.auto && !o.e.verified ? h('span', { class: 'unverified' }, '⚠ ' + x.inferred) : null,
+          h('button', { class: 'x', title: x.remove, onclick: () => { S.edges = S.edges.filter((e) => e !== o.e); touch(); fillList(); fillDetail(); } }, '×')))) : [h('p', { class: 'muted' }, x.none)];
       detail.replaceChildren(
-        h('h3', {}, scrLabel(s)),
-        h('div', { class: 'path' }, `${s.program} ・ ${s.file}`),
-        h('h4', {}, x.to),
-        outs.length ? h('ul', { class: 'ops' }, outs.map((o) => h('li', {},
-          h('input', { class: 'op', value: SMReport.opText(o.e, lang), placeholder: x.opPh, title: x.opPh, oninput: (ev) => { o.e.op = ev.target.value; touch(); } }),
-          h('span', { class: 'arrow' }, '→'),
-          h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); selected = o.s.key; fillList(); fillDetail(); } }, scrLabel(o.s)),
-          o.e.auto ? null : h('span', { class: 'tag' }, x.manual),
-          h('button', { class: 'x', title: x.remove, onclick: () => { S.edges = S.edges.filter((e) => e !== o.e); touch(); fillList(); fillDetail(); } }, '×')))) : h('p', { class: 'muted' }, x.none),
+        h('div', { class: 'relation-grid' },
+          h('section', {}, h('h4', {}, x.from), ...sourceCards),
+          h('div', { class: 'focus-screen' }, h('span', { class: 'id' }, s.id), h('strong', {}, s.name),
+            h('span', { class: 'path' }, `${s.program} ・ ${s.file}`)),
+          h('section', {}, h('h4', {}, x.to), ...targetCards)),
+        masters.length ? h('div', { class: 'master-review' }, masters.map((m) => h('label', {},
+          h('span', {}, '☰ ' + x.viaMaster(m.name) + ' '),
+          h('input', { type: 'checkbox', checked: !!m.verifiedTargets?.[s.key], onchange: (ev) => {
+            if (!m.verifiedTargets) m.verifiedTargets = {};
+            m.verifiedTargets[s.key] = ev.target.checked;
+            touch(); fillDetail();
+          } }), ' ' + x.verify))) : null,
         h('div', { class: 'row' }, sel, h('button', { onclick: () => {
           if (!sel.value) return;
-          S.edges.push({ from: s.key, to: sel.value, auto: false });
+          S.edges.push({ from: s.key, to: sel.value, auto: false, verified: true, triggers: [] });
           touch(); fillList(); fillDetail();
-        } }, x.add)),
-        h('h4', {}, x.from),
-        ins.length ? h('ul', { class: 'chips' }, ins.map((o) => h('li', {},
-          h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); selected = o.s.key; fillList(); fillDetail(); } }, scrLabel(o.s)),
-          SMReport.opText(o.e, lang) ? h('span', { class: 'muted small' }, '（' + SMReport.opText(o.e, lang) + '）') : null))) : h('p', { class: 'muted' }, x.none),
-        masters.length ? h('p', { class: 'hint' }, x.viaMaster(masters.map((m) => m.name).join(', '))) : '');
+        } }, x.add)));
     };
     fillList();
     fillDetail();
@@ -395,6 +437,7 @@ const SMUI = (() => {
         h('label', {}, h('input', { type: 'checkbox', checked: ui.withDesc, onchange: (e) => { ui.withDesc = e.target.checked; fill(); } }), ' ' + x.withDesc),
         h('label', { title: x.guessHint }, h('input', { type: 'checkbox', checked: ui.guess, onchange: (e) => { ui.guess = e.target.checked; fill(); } }), ' ' + x.guess)),
       h('p', { class: 'hint' }, x.anonHint),
+      h('p', { class: 'hint warn' }, x.aiNote),
       h('div', { class: 'row' },
         h('button', { class: 'primary', onclick: () => download(`${ui.anon ? 'system-map' : safeName(S.rootName)}_${today()}.md`, md(), 'text/markdown') }, '⬇ ' + x.dl),
         h('button', { onclick: (e) => copy(ta.value, e.target) }, x.copy),
