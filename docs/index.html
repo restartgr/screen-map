@@ -74,9 +74,7 @@ tr.off td { background: var(--off); color: var(--muted); }
 .relation-op .op { flex: 1 1 150px; min-width: 100px; }
 .op-icon { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 .relation-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; }
-.review-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; background: #fff4d8; color: var(--warn); font-size: 11px; font-weight: 700; line-height: 1.6; white-space: nowrap; }
 .relation-actions .x { margin-left: auto; }
-.master-review { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; color: var(--muted); }
 .list { max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
 .item { display: flex; width: 100%; text-align: left; border: none; border-bottom: 1px solid var(--line); border-radius: 0; gap: 6px; align-items: baseline; }
 .item.on { background: var(--accent-soft); }
@@ -721,7 +719,7 @@ const SMCore = (() => {
     const addEdge = (from, to, trigs) => {
       if (from === to || !screens.has(from) || !screens.has(to)) return;
       const k = from + '|' + to;
-      if (!edges.has(k)) edges.set(k, { from, to, auto: true, verified: false, triggers: [] });
+      if (!edges.has(k)) edges.set(k, { from, to, auto: true, triggers: [] });
       const e = edges.get(k);
       for (const t of trigs) if (!e.triggers.some((x) => trigKey(x) === trigKey(t))) e.triggers.push(t);
     };
@@ -951,8 +949,7 @@ const SMReport = (() => {
       anonNote: '※ 機密保護のため、モジュール名・画面名は ID に置き換えています。',
       h1: '1. モジュール一覧', h2: '2. モジュール間の依存関係', h3: '3. 画面一覧', h4: '4. 画面遷移',
       h5: '5. 画面遷移ツリー', h6: '6. 要確認', h7: '7. AI への依頼',
-      reviewTransitions: '未確認の自動推定遷移', reviewNote: '⚠ はコードから推定した遷移です。実際の操作で確認し、誤りは画面遷移マップで削除してください。',
-      iconLegend: '操作アイコン：▣ ボタン / 🔗 リンク / ☰ メニュー / ▤ 一覧 / ⌨ キー / ⟳ 自動 / ↗ その他。⚠ は未確認。',
+      iconLegend: '操作アイコン：▣ ボタン / 🔗 リンク / ☰ メニュー / ▤ 一覧 / ⌨ キー / ⟳ 自動 / ↗ その他。',
       cId: 'ID', cMod: 'モジュール名', cKind: '種類', cLang: '言語', cCount: '画面数', cDesc: '説明',
       cUser: '利用する側', cUsed: '利用される側', cScreen: '画面', cName: '画面名', cProg: 'プログラム名',
       cEntry: '起点', cTo: '遷移先', cOp: '操作', none: 'なし',
@@ -975,7 +972,6 @@ const SMReport = (() => {
         '- ノード ID は表の ID（M01、S01 …）をそのまま使う。',
         anon ? '- ノードのラベルは ["S01"] のように ID だけにする（後で名称に戻すため）。' : '- ノードのラベルは ["S01 画面名"] の形式にする。',
         '- 表にない画面や遷移を推測で追加しない。',
-        '- ⚠ の遷移は未確認。図では点線にし、確定した遷移と区別する。',
         '- 画面数が多いモジュールは、図を分けてよい。',
         '- 出力は Mermaid のコードブロックのみ。',
       ],
@@ -993,8 +989,7 @@ const SMReport = (() => {
       anonNote: '※ 为保护机密，模块名和画面名已替换为 ID。',
       h1: '1. 模块一览', h2: '2. 模块之间的依赖', h3: '3. 画面一览', h4: '4. 画面跳转',
       h5: '5. 画面跳转树', h6: '6. 需要确认', h7: '7. 给 AI 的指令',
-      reviewTransitions: '尚未确认的自动推断跳转', reviewNote: '⚠ 表示根据代码推断。请在实际操作中核对，错误的关联可在页面跳转图中删除。',
-      iconLegend: '操作图标：▣ 按钮 / 🔗 链接 / ☰ 菜单 / ▤ 列表 / ⌨ 功能键 / ⟳ 自动 / ↗ 其他。⚠ 表示尚未确认。',
+      iconLegend: '操作图标：▣ 按钮 / 🔗 链接 / ☰ 菜单 / ▤ 列表 / ⌨ 功能键 / ⟳ 自动 / ↗ 其他。',
       cId: 'ID', cMod: '模块名', cKind: '种类', cLang: '语言', cCount: '画面数', cDesc: '说明',
       cUser: '依赖方', cUsed: '被依赖方', cScreen: '画面', cName: '画面名', cProg: '程序名',
       cEntry: '起点', cTo: '可以跳转到', cOp: '操作', none: '无',
@@ -1017,7 +1012,6 @@ const SMReport = (() => {
         '- 节点 ID 直接使用表中的 ID（M01、S01 …）。',
         anon ? '- 节点标签只写 ID，例如 ["S01"]（之后要换回名称）。' : '- 节点标签用 ["S01 画面名"] 的格式。',
         '- 不要推测添加表中没有的画面或跳转。',
-        '- 带 ⚠ 的跳转尚未确认；图中用虚线表示，与确认过的跳转区分。',
         '- 画面多的模块可以拆成几张图。',
         '- 只输出 Mermaid 代码块。',
       ],
@@ -1071,8 +1065,7 @@ const SMReport = (() => {
   function opDisplay(e, lang, anon = false) {
     if (!e) return '';
     const icons = [...new Set((e.triggers || []).map((tr) => OP_ICONS[tr.type] || OP_ICONS.other))];
-    const mark = e.auto && !e.verified ? ' ⚠' : '';
-    return (icons.length ? icons.join('') : '↗') + ' ' + opText(e, lang, anon) + mark;
+    return (icons.length ? icons.join('') : '↗') + ' ' + opText(e, lang, anon);
   }
 
   // Text tree for one module.
@@ -1139,7 +1132,7 @@ const SMReport = (() => {
         const ms = b.master;
         lines.push(`[${t.master}] ${anon ? t.masterLabel(ms.no) : ms.name}`);
         ms.targets.forEach((k, i) => node(k, '', i === ms.targets.length - 1, 'master:' + ms.no,
-          opDisplay({ triggers: (ms.triggers || {})[k.key], auto: true, verified: !!ms.verifiedTargets?.[k.key] }, lang, anon)));
+          opDisplay({ triggers: (ms.triggers || {})[k.key] }, lang, anon)));
       }
     }
     if (isolated.length) {
@@ -1224,7 +1217,7 @@ const SMReport = (() => {
       for (const ms of v.masters) {
         L.push(`- **${anon ? t.masterLabel(ms.no) : ms.name}**（${label(v.modMap.get(ms.module), anon)}）：${t.masterNote(ms.users.length)}`);
         for (const x of ms.targets) {
-          const op = opDisplay({ triggers: (ms.triggers || {})[x.key], auto: true, verified: !!ms.verifiedTargets?.[x.key] }, lang, anon);
+          const op = opDisplay({ triggers: (ms.triggers || {})[x.key] }, lang, anon);
           L.push(`  - ${op ? op + ' → ' : ''}${label(x, anon)}`);
         }
       }
@@ -1239,12 +1232,6 @@ const SMReport = (() => {
     L.push('', `## ${t.h6}`, '', `### ${t.noIn}`, '');
     if (is.noIncoming.length) L.push(t.noInNote, '', ...is.noIncoming.map((s) => `- ${label(s, anon)}`));
     else L.push(t.none);
-    const pending = v.edges.filter((e) => e.auto && !e.verified);
-    const pendingMasters = v.masters.flatMap((ms) => ms.targets.filter((x) => !ms.verifiedTargets?.[x.key])
-      .map((x) => `- ${anon ? t.masterLabel(ms.no) : ms.name} → ${label(x, anon)}`));
-    L.push('', `### ${t.reviewTransitions}`, '', t.reviewNote, '');
-    L.push(pending.length || pendingMasters.length
-      ? [...pending.map((e) => `- ${label(v.sk.get(e.from), anon)} → ${label(v.sk.get(e.to), anon)}`), ...pendingMasters].join('\n') : t.none);
     if (!anon) {
       L.push('', `### ${t.noTitle}`, '');
       L.push(is.noTitle.length ? is.noTitle.map((s) => `- ${s.id} ${s.program}`).join('\n') : t.none);
@@ -1299,11 +1286,10 @@ const SMUI = (() => {
       noScreen: '画面が見つかりませんでした。フォルダが正しいか確認してください。',
       unresolved: (n) => `行き先の画面が見つからなかったリンク ${n} 件（外部サイトや削除済み画面の可能性）`,
       next: '画面遷移マップを見る →',
-      steps: 'フォルダを読み込むと画面同士のつながりが表示されます。推定された遷移を確認・修正してから出力してください。作業は JSON で保存できます。',
-      mapHint: '左から画面を選ぶと、前後の画面と操作が見えます。「要確認」はコードからの推定です。実際の動作を確認したら「確認済み」にしてください。',
+      steps: 'フォルダを読み込むと画面同士のつながりが表示されます。必要なら名前や遷移を直して出力してください。作業は JSON で保存できます。',
+      mapHint: '左から画面を選ぶと、どこから来て、何をすると次にどこへ行くかが分かります。',
       advanced: 'モジュール・画面をまとめて編集', treePreview: '全体の遷移ツリーを見る',
-      verify: '確認済み', inferred: 'コードから推定', pending: 'コード推定・要確認',
-      aiNote: 'AI は任意です。⚠ の遷移は未確認のため、図でも点線として区別してください。コードは自動送信されません。',
+      aiNote: 'AI は任意です。コードは自動送信されません。',
       save: '作業を保存', saved: '保存しました',
       cId: 'ID', cMod: 'モジュール名', cKind: '種類', cLang: '言語', cCount: '画面数', cDeps: '依存先', cInc: '対象', cDesc: '説明（業務上の意味など）',
       cName: '画面名', cProg: 'プログラム名', cFile: 'ファイル', cModule: 'モジュール', cEntry: '起点',
@@ -1338,11 +1324,10 @@ const SMUI = (() => {
       noScreen: '没有找到画面，请确认文件夹是否正确。',
       unresolved: (n) => `有 ${n} 个链接找不到目标画面（可能是外部网站或已删除的画面）`,
       next: '查看页面跳转图 →',
-      steps: '读取文件夹后直接查看页面之间的关联。请核对并修正自动推断的跳转，再导出文档。进度可以保存为 JSON。',
-      mapHint: '从左侧选择页面，就能看到来源、去向和触发操作。“待核对”表示代码推断；核对实际行为后可标记“已确认”。',
+      steps: '读取文件夹后直接查看页面之间的关联。需要时修改名称或跳转，再导出文档。进度可以保存为 JSON。',
+      mapHint: '从左侧选择页面，查看从哪里来、做什么操作、接着去哪里。',
       advanced: '批量编辑模块和页面', treePreview: '查看完整跳转树',
-      verify: '已确认', inferred: '代码推断', pending: '代码推断 · 待核对',
-      aiNote: '大模型是可选的。⚠ 跳转尚未核对，生成图时应以虚线区分。工具不会自动发送代码。',
+      aiNote: '大模型是可选的。工具不会自动发送代码。',
       save: '保存进度', saved: '已保存',
       cId: 'ID', cMod: '模块名', cKind: '种类', cLang: '语言', cCount: '画面数', cDeps: '依赖', cInc: '包含', cDesc: '说明（业务含义等）',
       cName: '画面名', cProg: '程序名', cFile: '文件', cModule: '模块', cEntry: '起点',
@@ -1652,34 +1637,23 @@ const SMUI = (() => {
       const go = (target) => { selected = target.key; fillList(); fillDetail(); };
       const sourceCards = ins.length ? ins.map((o) => h('div', { class: 'relation-card' },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
-        h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ', SMReport.opText(o.e, lang) || (o.e.auto ? x.inferred : x.manual),
-          o.e.auto && !o.e.verified ? h('span', { class: 'review-badge' }, x.pending) : null))) : [h('p', { class: 'muted' }, x.none)];
+        h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ', SMReport.opText(o.e, lang) || x.manual))) : [h('p', { class: 'muted' }, x.none)];
       const targetCards = outs.length ? outs.map((o) => h('div', { class: 'relation-card' },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
         h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ',
           h('input', { class: 'op', value: SMReport.opText(o.e, lang), placeholder: x.opPh, title: x.opPh,
             oninput: (ev) => { o.e.op = ev.target.value; touch(); } })),
         h('div', { class: 'relation-actions' },
-          h('label', {}, h('input', { type: 'checkbox', checked: !!o.e.verified,
-            onchange: (ev) => { o.e.verified = ev.target.checked; touch(); fillList(); fillDetail(); } }), ' ' + x.verify),
-          o.e.auto && !o.e.verified ? h('span', { class: 'review-badge' }, x.pending) : null,
           h('button', { class: 'x', title: x.remove, onclick: () => { S.edges = S.edges.filter((e) => e !== o.e); touch(); fillList(); fillDetail(); } }, '×')))) : [h('p', { class: 'muted' }, x.none)];
       detail.replaceChildren(
         h('div', { class: 'relation-grid' },
           h('section', {}, h('h4', {}, x.from), ...sourceCards),
-          h('div', { class: 'focus-screen' }, h('span', { class: 'id' }, s.id), h('strong', {}, s.name),
-            h('span', { class: 'path', title: s.file }, s.program)),
+          h('div', { class: 'focus-screen' }, h('span', { class: 'id' }, s.id), h('strong', {}, s.name)),
           h('section', {}, h('h4', {}, x.to), ...targetCards)),
-        masters.length ? h('div', { class: 'master-review' }, masters.map((m) => h('label', {},
-          h('span', {}, '☰ ' + x.viaMaster(m.name) + ' '),
-          h('input', { type: 'checkbox', checked: !!m.verifiedTargets?.[s.key], onchange: (ev) => {
-            if (!m.verifiedTargets) m.verifiedTargets = {};
-            m.verifiedTargets[s.key] = ev.target.checked;
-            touch(); fillDetail();
-          } }), ' ' + x.verify))) : null,
+        masters.length ? h('p', { class: 'hint' }, '☰ ' + x.viaMaster(masters.map((m) => m.name).join(', '))) : null,
         h('div', { class: 'row' }, sel, h('button', { onclick: () => {
           if (!sel.value) return;
-          S.edges.push({ from: s.key, to: sel.value, auto: false, verified: true, triggers: [] });
+          S.edges.push({ from: s.key, to: sel.value, auto: false, triggers: [] });
           touch(); fillList(); fillDetail();
         } }, x.add)));
     };

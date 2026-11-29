@@ -42,11 +42,9 @@ assert.equal(redirect.edges.length, 1, 'a navigation call using a URL constant m
 
 const st = { rootName: 'PrivateProject', ...redirect };
 const md = report.toMarkdown(st, { lang: 'zh', anon: true });
-assert.match(md, /⚠/);
 assert.match(md, /↗|🔗|▣/);
 assert.doesNotMatch(md, /PrivateProject|Local\/Detail|DETAIL_URL/);
-redirect.edges[0].verified = true;
-assert.doesNotMatch(report.toMarkdown(st, { lang: 'zh', anon: true }), /\| ↗ 处理过程中 ⚠ \|/);
+assert.doesNotMatch(md, /⚠|尚未确认的自动推断跳转/);
 
 const sample = require('../src/demo-data.js');
 const demo = core.analyze(sample.files);

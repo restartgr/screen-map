@@ -601,7 +601,7 @@ const SMCore = (() => {
     const addEdge = (from, to, trigs) => {
       if (from === to || !screens.has(from) || !screens.has(to)) return;
       const k = from + '|' + to;
-      if (!edges.has(k)) edges.set(k, { from, to, auto: true, verified: false, triggers: [] });
+      if (!edges.has(k)) edges.set(k, { from, to, auto: true, triggers: [] });
       const e = edges.get(k);
       for (const t of trigs) if (!e.triggers.some((x) => trigKey(x) === trigKey(t))) e.triggers.push(t);
     };
