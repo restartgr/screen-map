@@ -61,13 +61,11 @@ tr.off td { background: var(--off); color: var(--muted); }
 .map-hint { flex: 1 1 560px; }
 .advanced { margin-top: 16px; border-radius: 8px; }
 .advanced > .panel { border: 0; padding: 14px 0 0; }
-.relation-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, 210px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.relation-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
 .relation-grid section h4 { margin: 0 0 8px; }
-.focus-screen { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; margin-top: 38px; padding: 20px 12px; border: 2px solid var(--accent); border-radius: 12px; background: var(--accent-soft); overflow-wrap: anywhere; }
-.focus-screen::before, .focus-screen::after { content: '→'; position: absolute; top: 40%; color: var(--accent); font-size: 26px; }
-.focus-screen::before { left: -25px; }
-.focus-screen::after { right: -25px; }
+.focus-screen { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; padding: 12px 16px; border: 1px solid #b8caf4; border-radius: 9px; background: var(--accent-soft); }
 .focus-screen strong { font-size: 17px; }
+.edit-toggle { margin-left: auto; }
 .relation-card { padding: 10px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 9px; background: #fff; overflow-wrap: anywhere; }
 .relation-name { display: block; width: 100%; text-align: left; font-weight: 600; border: 0; padding: 0; color: var(--accent); }
 .relation-op { margin-top: 6px; color: var(--muted); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
@@ -98,8 +96,8 @@ pre.tree { background: #f6f8fa; border: 1px solid var(--line); border-radius: 6p
 section h3 { margin: 18px 0 6px; font-size: 15px; }
 textarea.md { width: 100%; height: 55vh; font: 12px/1.5 Consolas, "MS Gothic", Menlo, monospace; }
 textarea.restore { width: 100%; height: 160px; margin-top: 8px; font: 12px/1.5 Consolas, Menlo, monospace; }
-@media (max-width: 1200px) { .split { grid-template-columns: 1fr; } .list { max-height: 220px; } }
-@media (max-width: 760px) { nav#tabs { padding-top: 12px; } main { padding: 14px 16px 32px; } .map-intro { padding: 14px 16px; } .relation-grid { grid-template-columns: 1fr; } .focus-screen { margin-top: 0; order: -1; } .focus-screen::before, .focus-screen::after { display: none; } }
+@media (max-width: 900px) { .split { grid-template-columns: 1fr; } .list { max-height: 220px; } }
+@media (max-width: 760px) { nav#tabs { padding-top: 12px; } main { padding: 14px 16px 32px; } .map-intro { padding: 14px 16px; } .relation-grid { grid-template-columns: 1fr; } }
 details { margin-top: 16px; }
 summary { cursor: pointer; font-weight: 600; }
 </style>
@@ -1288,17 +1286,18 @@ const SMUI = (() => {
       next: '画面遷移マップを見る →',
       steps: 'フォルダを読み込むと画面同士のつながりが表示されます。必要なら名前や遷移を直して出力してください。作業は JSON で保存できます。',
       mapHint: '左から画面を選ぶと、どこから来て、何をすると次にどこへ行くかが分かります。',
+      editLinks: '遷移を直す', doneEdit: '編集を終える', destCount: (n) => `行き先 ${n}`,
       advanced: 'モジュール・画面をまとめて編集', treePreview: '全体の遷移ツリーを見る',
       aiNote: 'AI は任意です。コードは自動送信されません。',
       save: '作業を保存', saved: '保存しました',
       cId: 'ID', cMod: 'モジュール名', cKind: '種類', cLang: '言語', cCount: '画面数', cDeps: '依存先', cInc: '対象', cDesc: '説明（業務上の意味など）',
       cName: '画面名', cProg: 'プログラム名', cFile: 'ファイル', cModule: 'モジュール', cEntry: '起点',
-      allMods: 'すべてのモジュール', search: '検索（ID・画面名・プログラム名）', onlyNoTitle: '画面名が取れなかったものだけ', showExcl: '対象外も表示',
+      allMods: 'すべてのモジュール', search: '画面名を探す', onlyNoTitle: '画面名が取れなかったものだけ', showExcl: '対象外も表示',
       baseForm: '基底フォーム', modHint: '「対象」を外すと、そのモジュールと画面は説明書に出ません（共通部品・テスト用など）。',
       scrHint: '画面名は自由に直せます。「起点」はツリーの一番上に来る画面（ログイン・メニューなど）です。',
-      to: '遷移先（操作 → 行ける画面）', opPh: '操作（例：ボタン「登録」）', from: '遷移元（この画面に来る画面）', add: '追加', remove: '削除',
+      to: 'ここから行ける画面', opPh: '操作（例：ボタン「登録」）', from: 'ここに来る画面', add: '追加', remove: '削除',
       addPh: '遷移先を選んで追加…', none: 'なし', pickLeft: '左の一覧から画面を選んでください。',
-      viaMaster: (n) => `共通メニュー（${n}）からも行けます`, manual: '手動',
+      viaMaster: () => '共通メニューからも行けます', manual: '手動',
       treeHint: '起点画面から遷移できる画面を階層で表示しています。この内容がそのまま説明書に入ります。',
       outLang: '説明書の言語', guess: 'AI に業務グループと画面の役割も推測させる', guessHint: '名前を ID に置き換えている場合は使えません（名前がないと推測できないため）。', anon: '名前を ID に置き換える（機密保護）', withDesc: '説明欄も出力する',
       anonHint: 'オンにすると、モジュール名・画面名・プログラム名・説明は出力されず、M01・S01 などの ID だけになります。AI が作った図は、下の「名前に戻す」で元の名前に戻せます。',
@@ -1326,17 +1325,18 @@ const SMUI = (() => {
       next: '查看页面跳转图 →',
       steps: '读取文件夹后直接查看页面之间的关联。需要时修改名称或跳转，再导出文档。进度可以保存为 JSON。',
       mapHint: '从左侧选择页面，查看从哪里来、做什么操作、接着去哪里。',
+      editLinks: '修改关系', doneEdit: '完成修改', destCount: (n) => `${n} 个去向`,
       advanced: '批量编辑模块和页面', treePreview: '查看完整跳转树',
       aiNote: '大模型是可选的。工具不会自动发送代码。',
       save: '保存进度', saved: '已保存',
       cId: 'ID', cMod: '模块名', cKind: '种类', cLang: '语言', cCount: '画面数', cDeps: '依赖', cInc: '包含', cDesc: '说明（业务含义等）',
       cName: '画面名', cProg: '程序名', cFile: '文件', cModule: '模块', cEntry: '起点',
-      allMods: '全部模块', search: '搜索（ID・画面名・程序名）', onlyNoTitle: '只看没取到画面名的', showExcl: '显示未包含的',
+      allMods: '全部模块', search: '搜索页面名称', onlyNoTitle: '只看没取到画面名的', showExcl: '显示未包含的',
       baseForm: '基类窗体', modHint: '取消「包含」后，这个模块和它的画面不会出现在文档里（公共组件、测试用等）。',
       scrHint: '画面名可以随意修改。「起点」是树状图最上层的画面（登录、菜单等）。',
-      to: '可以跳转到（操作 → 画面）', opPh: '操作（例：按钮「登录」）', from: '从哪些画面跳过来', add: '添加', remove: '删除',
+      to: '从这里可以去', opPh: '操作（例：按钮「登录」）', from: '从这些页面进入', add: '添加', remove: '删除',
       addPh: '选择要添加的跳转目标…', none: '无', pickLeft: '请在左边列表里选择画面。',
-      viaMaster: (n) => `也可以从公共菜单（${n}）跳过来`, manual: '手动',
+      viaMaster: () => '也可以从公共菜单进入', manual: '手动',
       treeHint: '从起点画面出发，按层级显示能跳转到的画面。这部分会原样放进文档。',
       outLang: '文档语言', guess: '让 AI 顺便推测业务分组和画面作用', guessHint: '名称换成 ID 时不可用（没有名称就无法推测）。', anon: '把名称换成 ID（保护机密）', withDesc: '导出说明栏',
       anonHint: '打开后，模块名、画面名、程序名和说明都不会导出，只保留 M01、S01 这样的 ID。AI 生成的图可以用下面的「换回名称」恢复。',
@@ -1611,6 +1611,7 @@ const SMUI = (() => {
 
   function renderLinks() {
     const x = t();
+    let editing = false;
     const icons = { button: '▣', link: '🔗', menu: '☰', list: '▤', key: '⌨', load: '⟳', other: '↗' };
     const opIcon = (e) => icons[e.triggers?.[0]?.type] || '↗';
     const list = h('div', { class: 'list' });
@@ -1620,7 +1621,7 @@ const SMUI = (() => {
       const items = S.screens.filter((s) => s.include && modOf(s.module)?.include && (!ui.linkMod || s.module === ui.linkMod) && matchQ(s, ui.linkQ));
       list.replaceChildren(...items.map((s) => h('button', {
         class: 'item' + (s.key === selected ? ' on' : ''), onclick: () => { selected = s.key; fillList(); fillDetail(); },
-      }, h('span', { class: 'id' }, s.id), ' ', s.name, h('span', { class: 'count' }, '→ ' + outCount(s.key)))));
+      }, h('span', { class: 'id' }, s.id), ' ', s.name, h('span', { class: 'count' }, x.destCount(outCount(s.key))))));
     };
     const fillDetail = () => {
       const s = selected && scrOf(selected);
@@ -1641,21 +1642,22 @@ const SMUI = (() => {
       const targetCards = outs.length ? outs.map((o) => h('div', { class: 'relation-card' },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
         h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ',
-          h('input', { class: 'op', value: SMReport.opText(o.e, lang), placeholder: x.opPh, title: x.opPh,
-            oninput: (ev) => { o.e.op = ev.target.value; touch(); } })),
-        h('div', { class: 'relation-actions' },
-          h('button', { class: 'x', title: x.remove, onclick: () => { S.edges = S.edges.filter((e) => e !== o.e); touch(); fillList(); fillDetail(); } }, '×')))) : [h('p', { class: 'muted' }, x.none)];
+          editing ? h('input', { class: 'op', value: SMReport.opText(o.e, lang), placeholder: x.opPh, title: x.opPh,
+            oninput: (ev) => { o.e.op = ev.target.value; touch(); } }) : (SMReport.opText(o.e, lang) || x.manual)),
+        editing ? h('div', { class: 'relation-actions' },
+          h('button', { class: 'x', title: x.remove, onclick: () => { S.edges = S.edges.filter((e) => e !== o.e); touch(); fillList(); fillDetail(); } }, '×')) : null)) : [h('p', { class: 'muted' }, x.none)];
       detail.replaceChildren(
+        h('div', { class: 'focus-screen' }, h('span', { class: 'id' }, s.id), h('strong', {}, s.name),
+          h('button', { class: 'edit-toggle', onclick: () => { editing = !editing; fillDetail(); } }, editing ? x.doneEdit : x.editLinks)),
         h('div', { class: 'relation-grid' },
           h('section', {}, h('h4', {}, x.from), ...sourceCards),
-          h('div', { class: 'focus-screen' }, h('span', { class: 'id' }, s.id), h('strong', {}, s.name)),
           h('section', {}, h('h4', {}, x.to), ...targetCards)),
-        masters.length ? h('p', { class: 'hint' }, '☰ ' + x.viaMaster(masters.map((m) => m.name).join(', '))) : null,
-        h('div', { class: 'row' }, sel, h('button', { onclick: () => {
+        masters.length ? h('p', { class: 'hint' }, '☰ ' + x.viaMaster()) : null,
+        editing ? h('div', { class: 'row' }, sel, h('button', { onclick: () => {
           if (!sel.value) return;
           S.edges.push({ from: s.key, to: sel.value, auto: false, triggers: [] });
           touch(); fillList(); fillDetail();
-        } }, x.add)));
+        } }, x.add)) : null);
     };
     fillList();
     fillDetail();
