@@ -3,6 +3,8 @@
 老旧日本系统（VB6 / VB.NET / C# WinForms / ASP.NET WebForms）的「模块关系・画面一览・画面跳转」整理工具。
 单个 HTML 文件，用 Chrome / Edge 双击打开即可，不联网、不调用大模型，代码只在本机读取。
 
+[在线示例](https://restartgr.github.io/screen-map/?demo=1) 会直接载入虚构的销售系统页面。页面也可手动选择本地项目文件夹；示例数据不包含真实客户代码。
+
 ## 交付
 
 - 交付文件：`dist/screen-map.html`（可作为 Gmail 附件发送）
