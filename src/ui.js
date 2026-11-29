@@ -257,8 +257,7 @@ const SMUI = (() => {
       return box;
     };
     return h('div', {},
-      h('p', { class: 'lead map-hint' }, x.mapHint),
-      sourceLink,
+      h('div', { class: 'map-intro' }, h('p', { class: 'map-hint' }, x.mapHint), sourceLink),
       renderLinks(),
       disclosure(x.advanced, () => [renderModules(), renderScreens()]),
       disclosure(x.treePreview, () => [renderTree()]));
