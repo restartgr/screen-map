@@ -339,6 +339,7 @@ const SMUI = (() => {
           : 'Original source lines were left out ("include code lines" was unticked).',
         `fallback  : ${JSON.stringify(res.diag.fallback)}`,
         `run-time navigation by kind : ${JSON.stringify(res.diag.runtimeNavKinds || {})}`,
+        ...sec('menus built from a database (link target is a DB value): pages shown as reached from them', res.diag.dbMenus || []),
         ...sec('buttons / links calling a function that is missing or holds no page name', res.diag.handlers || []),
         ...sec('unresolved links: which page writes them, place kind, line shape', (res.diag.unresolvedAt || [])),
         ...sec('navigation with no page name on its line (URL built at run time: variable, DB value, concatenation), max 10 per file', res.diag.runtimeNav || []),
@@ -522,7 +523,7 @@ const SMUI = (() => {
   function renderLinks() {
     const x = t();
     let editing = false;
-    const icons = { button: '▣', link: '🔗', menu: '☰', list: '▤', key: '⌨', load: '⟳', other: '↗' };
+    const icons = { button: '▣', link: '🔗', menu: '☰', dbmenu: '☰?', list: '▤', key: '⌨', load: '⟳', other: '↗' };
     const opIcon = (e) => icons[e.triggers?.[0]?.type] || '↗';
     const list = h('div', { class: 'list' });
     const detail = h('div', { class: 'detail' });
@@ -546,10 +547,11 @@ const SMUI = (() => {
           return opts.length ? h('optgroup', { label: `${m.id} ${m.name}` }, opts.map((o) => h('option', { value: o.key }, scrLabel(o)))) : null;
         }));
       const go = (target) => { selected = target.key; fillList(); fillDetail(); };
-      const sourceCards = ins.length ? ins.map((o) => h('div', { class: 'relation-card' },
+      const isGuess = (e) => e.triggers?.length && e.triggers.every((tr) => tr.type === 'dbmenu');
+      const sourceCards = ins.length ? ins.map((o) => h('div', { class: 'relation-card' + (isGuess(o.e) ? ' guess' : '') },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
         h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ', SMReport.opText(o.e, lang) || x.manual))) : [h('p', { class: 'muted' }, x.none)];
-      const targetCards = outs.length ? outs.map((o) => h('div', { class: 'relation-card' },
+      const targetCards = outs.length ? outs.map((o) => h('div', { class: 'relation-card' + (isGuess(o.e) ? ' guess' : '') },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
         h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ',
           editing ? h('input', { class: 'op', value: SMReport.opText(o.e, lang), placeholder: x.opPh, title: x.opPh,

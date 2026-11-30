@@ -399,16 +399,17 @@ const SMCore = (() => {
     if (vars.size) code = code.replace(/"\s*&\s*(\w+)\s*&\s*"/g, (all, id) => { const v = vars.get(id.toLowerCase()); return v ? v.replace(/[?#].*$/, '') : all; });
     return { markup: stripMarkup(markup), code };
   }
-  // The text Response.Write sends to the browser: the string literals of each call, "" unescaped,
-  // variables dropped, one call per line.
+  // The text server code sends to the browser (Response.Write, RW "...", ret = ret & "..."): the string
+  // literals of each line joined, "" unescaped, variables dropped.
   function writtenHtml(code) {
     const out = [];
-    for (const m of code.matchAll(/\bResponse\.Write\b\s*\(?([^\r\n]*)/gi)) {
-      out.push(allMatches(/"((?:[^"]|"")*)"/g, m[1]).map((s) => s[1].replace(/""/g, '"')).join(''));
+    for (const line of code.split('\n')) {
+      if (!line.includes('"')) continue;
+      out.push(allMatches(/"((?:[^"]|"")*)"/g, line).map((s) => s[1].replace(/""/g, '"')).join(''));
     }
     return out.join('\n');
   }
-  const INCLUDE_RE =/<!--\s*#include\s+(?:file|virtual)\s*=\s*["']?([^"'\s>]+)["']?\s*-->/gi;
+  const INCLUDE_RE = /<!--\s*#include\s+(?:file|virtual)\s*=\s*["']?([^"'\s>]+)["']?\s*-->/gi;
 
   // Client-side navigation: location.href = "x.asp", window.open("x.asp"), form.action = "x.asp" ...
   const JS_NAV = /(?:location(?:\.href)?\s*=|location\.(?:replace|assign)\s*\(|\bopen\s*\(|\.action\s*=|\.navigate\s*\(|show(?:Modal|Modeless)Dialog\s*\()\s*['"]([^'"\s)+]*?\.aspx?)(?![\w.]*\w)/gi;
@@ -676,7 +677,9 @@ const SMCore = (() => {
       if (ext(f.path) !== 'asp' || f.asp.markup.replace(/<!--[\s\S]*?-->/g, '').trim()) return false;
       const PROC = /^[ \t]*(?:(?:Public|Private)\s+)?(Function|Sub)\s+\w+[\s\S]*?^[ \t]*End\s+\1\b/gim;
       if (!PROC.test(f.asp.code)) return false;
-      return !/\bResponse\.|\bServer\.(?:Transfer|Execute)/i.test(f.asp.code.replace(PROC, ''));
+      // Outside the procedures only declarations: nothing runs when the file is requested. A page that
+      // writes its HTML from Subs (Call Main / RW "...") has a statement there and stays a screen.
+      return f.asp.code.replace(PROC, '').split('\n').every((l) => !l.trim() || /^\s*(?:Option\s+Explicit|(?:Dim|Const|Public|Private)\b)/i.test(l));
     }
     // Static .htm(l) pages of an ASP site (portal / menu pages) count when they link to .asp pages.
     const hasAsp = ofExt('asp').length > 0;
@@ -1294,6 +1297,35 @@ const SMCore = (() => {
       }
       s.includes = incs.map((i) => i.path);
     }
+    // Menus read from a database: ret = ret & "<a href=" & dt_path, where dt_path is a DB value. Which item
+    // opens which page is not in the code, so a page whose file name is written nowhere is shown as
+    // "from the DB menu (estimated)" under such a menu page of its application.
+    const dbMenus = [];
+    for (const s of aspScreens) {
+      const f = byLower.get(s.file.toLowerCase());
+      const all = [f, ...includeClosure(f)];
+      const code = f.asp.code.replace(/""/g, '"');
+      const vars = allMatches(/<a\b[^"]*?\bhref\s*=\s*['"]?"\s*&\s*([A-Za-z_]\w*)/gi, code).map((m) => m[1].toLowerCase());
+      const pageVar = (v) => new RegExp('\\b' + v + '\\s*=\\s*"[^"\\n]*\\.aspx?\\b', 'i').test(f.asp.code);
+      const db = all.some((x) => /\.(?:MoveNext|EOF)\b|\bRecordset\b|\.Fields\b|\bObjRS\s*\(/i.test(x.asp ? x.asp.code : x.text));
+      if (db && vars.some((v) => !pageVar(v))) dbMenus.push(s);
+    }
+    if (dbMenus.length) {
+      const hasIn = new Set([...edges.values()].map((e) => e.to));
+      const lowTexts = files.map((g) => [g.path, g.text.toLowerCase()]);
+      const written = (name, self) => lowTexts.some(([p, t]) => {
+        if (p === self) return false;
+        for (let i = t.indexOf(name); i >= 0; i = t.indexOf(name, i + 1)) if (!/[\w-]/.test(t[i - 1] || '')) return true;
+        return false;
+      });
+      for (const s of aspScreens) {
+        if (s.entry || hasIn.has(s.key) || dbMenus.includes(s)) continue;
+        if (written(basename(s.file).toLowerCase(), s.file)) continue;
+        let from = dbMenus.filter((m) => m.module === s.module);
+        if (!from.length && dbMenus.length <= 2) from = dbMenus;
+        for (const m of from) addEdge(m.key, s.key, [{ type: 'dbmenu', label: '' }]);
+      }
+    }
     tidy();
 
     // 5c. Master pages: shared menus, kept apart from the per-screen transitions
@@ -1509,7 +1541,7 @@ const SMCore = (() => {
           const scripts = inlineScripts(mk);
           const js = scriptFiles(f);
           const own = js.filter((j) => (jsUsers.get(j.path) || 0) <= 2).length;
-          const funcs = funcsFor(f, [f, ...includeClosure(f)]);
+          const funcs = funcsFor(f, [f, ...includeClosure(f)], { global: false });
           const handlers = allMatches(/<[A-Za-z][\w:]*\b[^>]*\bon[a-z]+\s*=/gi, mk).length;
           const binds = [...scripts, ...js.map((j) => j.code)].reduce((n, x) => n + allMatches(BIND_RE, x).length, 0);
           const tok = (txt) => allMatches(ASPX_TOKEN, txt).length;
@@ -1525,7 +1557,7 @@ const SMCore = (() => {
           const name = basename(s.file).toLowerCase(), st = stem(s.file).toLowerCase();
           const lines = [s.file];
           let n = 0;
-          for (const needle of [name, st]) {
+          for (const needle of st.length >= 4 ? [name, st] : [name]) { // a short stem ("bp") matches unrelated strings
             for (const g of files) {
               if (g.path === s.file || n >= 12) continue;
               const low = g.text.toLowerCase();
@@ -1601,6 +1633,7 @@ const SMCore = (() => {
         pages, orphans, edges: edgeLines, fallback: { ...via },
         unresolvedAt,
         handlers: handlerLines,
+        dbMenus: dbMenus.map((m) => `${m.file}  -> ${[...edges.values()].filter((e) => e.from === m.key && e.triggers.some((t) => t.type === 'dbmenu')).length} pages whose file name is written nowhere (estimated)`),
         runtimeNav: dyn.lines,
         runtimeNavKinds: dyn.kinds,
         badRefs: note.badRefs.slice(0, 400).map(refLine),
