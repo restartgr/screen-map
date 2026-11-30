@@ -132,6 +132,20 @@ const SMCore = (() => {
     return WANTED_EXT.test(path) && !SKIP_DIRS.test(path);
   }
 
+  // Why a folder gave no screens, from the extensions of the files we ignored ({".dll": 12, ...}).
+  // Codes: 'razor' = ASP.NET Core / MVC views, 'compiled' = published build output without source,
+  // 'otherWeb' = classic ASP / PHP / JSP / plain HTML. Also returns the most common ignored extensions.
+  function whyNoScreens(ignored = {}) {
+    const n = (...exts) => exts.reduce((sum, e) => sum + (ignored[e] || 0), 0);
+    const reasons = [];
+    if (n('.cshtml', '.vbhtml', '.razor')) reasons.push('razor');
+    if (n('.dll', '.exe', '.pdb')) reasons.push('compiled');
+    if (n('.asp', '.php', '.jsp', '.html', '.htm', '.pl', '.cgi')) reasons.push('otherWeb');
+    const top = Object.entries(ignored).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    return { reasons, top };
+  }
+  const extOf = (path) => (/\.[^./]+$/.exec(path)?.[0] || '').toLowerCase();
+
   // Decode bytes: BOM first, then strict UTF-8, otherwise Shift_JIS (old Japanese systems).
   function decode(bytes) {
     if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return { text: new TextDecoder('utf-8').decode(bytes.subarray(3)), enc: 'utf-8' };
@@ -930,7 +944,7 @@ const SMCore = (() => {
     };
   }
 
-  return { isWanted, decode, analyze, _internal: { stripVB, stripCS, formRefs, aspxTokens, join } };
+  return { isWanted, whyNoScreens, extOf, decode, analyze, _internal: { stripVB, stripCS, formRefs, aspxTokens, join } };
 })();
 
 if (typeof module !== 'undefined') module.exports = SMCore;
@@ -1211,7 +1225,18 @@ const SMUI = (() => {
       done: (f, m, s, e) => `読み込み完了：${f} ファイル → モジュール ${m}・画面 ${s}・遷移 ${e}`,
       sjis: (n) => `Shift_JIS のファイル ${n} 件を自動で変換しました。`,
       skipped: (n) => `5 MB を超えるファイル ${n} 件は解析対象外です。遷移が欠ける可能性があります。`,
-      noScreen: '画面が見つかりませんでした。フォルダが正しいか確認してください。',
+      noScreen: '画面が見つかりませんでした。このツールで読めるソースコードがこのフォルダにはないようです。',
+      why: {
+        razor: '.cshtml / .razor があります。ASP.NET Core・MVC の画面で、このツールは対応していません（対応：WinForms・VB6・ASP.NET WebForms の .aspx）。',
+        compiled: '.dll / .exe があります。サーバーに配置済み（ビルド後）のフォルダの可能性があります。ビルド前のソースコードのフォルダを選んでください。',
+        otherWeb: '.asp / .php / .html などがあります。ASP.NET WebForms 以外の Web 画面には対応していません。',
+      },
+      ignoredFiles: (list) => `読み込まなかったファイル：${list}`,
+      saveLog: '読み込みログを保存（.txt）',
+      logHint: (r, i, e) => `読み込み ${r}・対象外 ${i}・エラー ${e}。ファイル名とサイズだけで、中身は入りません。`,
+      hadErrors: (n) => `読み込み中のエラーが ${n} 件あります。「読み込みログを保存」で内容を確認できます。`,
+      analyzeFailed: (m) => `解析でエラーが発生しました：${m}　「読み込みログを保存」して開発者に送ってください。`,
+      noScreenTry: '.sln / .vbproj / .csproj / .vbp / .aspx / .frm / .vb / .cs があるフォルダを選び直してください。まず「10画面のサンプルで試す」で動きを確認することもできます。',
       unresolved: (n) => `行き先の画面が見つからなかったリンク ${n} 件（外部サイトや削除済み画面の可能性）`,
       next: '画面遷移マップを見る →',
       steps: 'フォルダを読み込むと画面同士のつながりが表示されます。必要なら名前や遷移を直して出力してください。作業は JSON で保存できます。',
@@ -1251,7 +1276,18 @@ const SMUI = (() => {
       done: (f, m, s, e) => `读取完成：${f} 个文件 → 模块 ${m}・画面 ${s}・跳转 ${e}`,
       sjis: (n) => `已自动转换 ${n} 个 Shift_JIS 编码的文件。`,
       skipped: (n) => `${n} 个超过 5 MB 的文件未参与解析，跳转关系可能不完整。`,
-      noScreen: '没有找到画面，请确认文件夹是否正确。',
+      noScreen: '没有找到画面。这个文件夹里好像没有本工具能读取的源代码。',
+      why: {
+        razor: '里面有 .cshtml / .razor，这是 ASP.NET Core / MVC 的页面，本工具不支持（支持：WinForms、VB6、ASP.NET WebForms 的 .aspx）。',
+        compiled: '里面有 .dll / .exe，可能是已经部署到服务器上（编译后）的文件夹。请选择编译前的源代码文件夹。',
+        otherWeb: '里面有 .asp / .php / .html 等文件，本工具不支持 ASP.NET WebForms 以外的网页。',
+      },
+      ignoredFiles: (list) => `没有读取的文件：${list}`,
+      saveLog: '下载读取日志（.txt）',
+      logHint: (r, i, e) => `读取 ${r}・未读取 ${i}・出错 ${e}。日志里只有文件名和大小，没有文件内容。`,
+      hadErrors: (n) => `读取时有 ${n} 个错误，可以点「下载读取日志」查看。`,
+      analyzeFailed: (m) => `解析时出错：${m}　请点「下载读取日志」发给开发者。`,
+      noScreenTry: '请重新选择有 .sln / .vbproj / .csproj / .vbp / .aspx / .frm / .vb / .cs 的文件夹。也可以先点「试用十页示例」看看效果。',
       unresolved: (n) => `有 ${n} 个链接找不到目标画面（可能是外部网站或已删除的画面）`,
       next: '查看页面跳转图 →',
       steps: '读取文件夹后直接查看页面之间的关联。需要时修改名称或跳转，再导出文档。进度可以保存为 JSON。',
@@ -1336,28 +1372,59 @@ const SMUI = (() => {
   // ---- loading ----
   const MAX_BYTES = 5 * 1024 * 1024;
 
+  // Load log: every folder / file seen while reading, and why it was or wasn't used.
+  // Paths and sizes only, never file contents. Kept out of S so saved .json stays small.
+  let loadLog = null;
+  function newLog(method, carry) {
+    return { method, started: new Date(), root: '', dirs: 0, read: [], ignored: [], skipDirs: [], tooBig: [], errors: carry ? carry.errors : [], result: null };
+  }
+  const errText = (e) => (e && (e.name ? e.name + ': ' : '') + (e.message || '')) || String(e);
+  const SKIP_DIR_NAME = /(^|\/)(bin|obj|packages|node_modules|\.git|\.svn|\.vs|TestResults)$/i;
+
   // File System Access API: lets us skip bin/obj without even listing them.
-  async function collectFromHandle(dirHandle) {
+  async function collectFromHandle(dirHandle, log) {
     const out = [];
+    const ignored = {};
+    log.root = dirHandle.name;
     async function walk(handle, prefix) {
-      for await (const entry of handle.values()) {
-        const p = prefix + '/' + entry.name;
-        if (entry.kind === 'directory') {
-          if (!/(^|\/)(bin|obj|packages|node_modules|\.git|\.svn|\.vs|TestResults)$/i.test(p)) await walk(entry, p);
-        } else if (SMCore.isWanted(p)) out.push({ path: p, get: () => entry.getFile() });
+      log.dirs++;
+      try {
+        for await (const entry of handle.values()) {
+          const p = prefix + '/' + entry.name;
+          if (entry.kind === 'directory') {
+            if (SKIP_DIR_NAME.test(p)) log.skipDirs.push(p);
+            else await walk(entry, p);
+          } else if (SMCore.isWanted(p)) out.push({ path: p, get: () => entry.getFile() });
+          else { countExt(ignored, p); log.ignored.push(p); }
+        }
+      } catch (e) {
+        log.errors.push(`${prefix}/ : ${errText(e)}`);
       }
     }
     await walk(dirHandle, dirHandle.name);
-    return { root: dirHandle.name, items: out };
+    return { root: dirHandle.name, items: out, ignored };
   }
-  function collectFromInput(fileList) {
-    const items = [...fileList].filter((f) => SMCore.isWanted(f.webkitRelativePath || f.name))
-      .map((f) => ({ path: f.webkitRelativePath || f.name, get: async () => f }));
+  function collectFromInput(fileList, log) {
+    const items = [], ignored = {};
+    for (const f of fileList) {
+      const path = f.webkitRelativePath || f.name;
+      if (SMCore.isWanted(path)) items.push({ path, get: async () => f });
+      else {
+        countExt(ignored, path);
+        // Right extension but inside bin/obj/...: say so, it's the usual surprise.
+        log.ignored.push(path + (SMCore.isWanted('x/' + path.split('/').pop()) ? '  [bin/obj/packages]' : ''));
+      }
+    }
     const root = (fileList[0]?.webkitRelativePath || '').split('/')[0];
-    return { root, items };
+    log.root = root;
+    return { root, items, ignored };
+  }
+  function countExt(counts, path) {
+    const e = SMCore.extOf(path);
+    if (e) counts[e] = (counts[e] || 0) + 1;
   }
 
-  async function readAll({ root, items }) {
+  async function readAll({ root, items, ignored }, log) {
     const status = $('load-status');
     const files = [];
     let sjis = 0, done = 0, skipped = 0;
@@ -1365,12 +1432,17 @@ const SMUI = (() => {
     async function worker() {
       while (queue.length) {
         const it = queue.shift();
-        const file = await it.get();
-        if (file.size <= MAX_BYTES) {
-          const d = SMCore.decode(new Uint8Array(await file.arrayBuffer()));
-          if (d.enc === 'shift_jis') sjis++;
-          files.push({ path: it.path, text: d.text });
-        } else skipped++;
+        try {
+          const file = await it.get();
+          if (file.size <= MAX_BYTES) {
+            const d = SMCore.decode(new Uint8Array(await file.arrayBuffer()));
+            if (d.enc === 'shift_jis') sjis++;
+            files.push({ path: it.path, text: d.text });
+            log.read.push(`${it.path}  (${file.size} B, ${d.enc})`);
+          } else { skipped++; log.tooBig.push(`${it.path}  (${file.size} B)`); }
+        } catch (e) {
+          log.errors.push(`${it.path} : ${errText(e)}`);
+        }
         if (++done % 25 === 0 || done === items.length) status.textContent = t().reading(done, items.length);
       }
     }
@@ -1378,34 +1450,110 @@ const SMUI = (() => {
     await Promise.all(Array.from({ length: 8 }, worker));
     status.textContent = t().analyzing;
     await new Promise((r) => setTimeout(r, 20));
-    loadFiles(files, root, { sjis, skipped });
+    loadLog = log;
+    loadFiles(files, root, { sjis, skipped, ignored });
   }
 
   // Also used by tests: files = [{path, text}]
   function loadFiles(files, root, meta = {}) {
-    const r = SMCore.analyze(files);
-    S = { rootName: root, ...r, loadInfo: { files: files.length, sjis: meta.sjis || 0, skipped: meta.skipped || 0, at: new Date().toISOString() } };
+    let r;
+    try {
+      r = SMCore.analyze(files);
+    } catch (e) {
+      // Without this the page just sits on "analyzing..." and looks frozen.
+      if (loadLog) loadLog.errors.push(`analyze : ${errText(e)}\n${e && e.stack || ''}`);
+      console.error(e);
+      const status = $('load-status');
+      if (status) status.textContent = t().analyzeFailed(errText(e));
+      renderLogButton();
+      return;
+    }
+    S = { rootName: root, ...r, loadInfo: { files: files.length, sjis: meta.sjis || 0, skipped: meta.skipped || 0, ignored: meta.ignored || {}, at: new Date().toISOString() } };
+    if (loadLog) loadLog.result = { modules: S.modules, screens: S.screens.length, edges: S.edges.length, unresolved: S.unresolved?.length || 0 };
     dirty = true;
     ui.linkMod = ''; ui.linkQ = '';
     selected = S.screens.find((s) => s.include && s.entry)?.key || S.screens.find((s) => s.include)?.key || null;
-    setTab(1);
+    // Nothing to show on the map: stay here so the reason is visible instead of an empty page.
+    setTab(S.screens.length ? 1 : 0);
   }
 
-  function loadDemo() { loadFiles(SMDemo.files, SMDemo.root + ' (demo)'); dirty = false; }
+  function loadDemo() {
+    // The sample gets a log too, so the button is where people expect it.
+    loadLog = newLog('demo (built-in sample)');
+    loadLog.root = SMDemo.root + ' (demo)';
+    loadLog.read = SMDemo.files.map((f) => `${f.path}  (${f.text.length} chars)`);
+    loadFiles(SMDemo.files, SMDemo.root + ' (demo)');
+    dirty = false;
+  }
 
   async function pickFolder() {
+    let log = null;
     if (window.showDirectoryPicker) {
       try {
         const handle = await window.showDirectoryPicker({ mode: 'read' });
-        await readAll(await collectFromHandle(handle));
+        log = newLog('showDirectoryPicker');
+        await readAll(await collectFromHandle(handle, log), log);
         return;
       } catch (e) {
         if (e && e.name === 'AbortError') return;
+        // Fall back to <input webkitdirectory>, but keep the reason in the log.
+        log = log || newLog('showDirectoryPicker');
+        log.errors.push(`showDirectoryPicker : ${errText(e)}`);
       }
     }
+    pendingLog = log;
     $('folder-input').click();
   }
+  let pendingLog = null;
+  function pickedFromInput(fileList) {
+    const log = newLog('input[webkitdirectory]', pendingLog);
+    pendingLog = null;
+    readAll(collectFromInput(fileList, log), log);
+  }
 
+  function logText() {
+    const L = loadLog, x = t();
+    const sec = (title, lines, max = 20000) => ['', `== ${title} (${lines.length}) ==`,
+      ...lines.slice(0, max), ...(lines.length > max ? [`... ${lines.length - max} more`] : [])];
+    const ign = {};
+    for (const p of L.ignored) countExt(ign, p.replace(/\s+\[.*$/, ''));
+    const res = L.result;
+    return [
+      'screen-map load log',
+      `time      : ${L.started.toISOString()}`,
+      `browser   : ${navigator.userAgent}`,
+      `page      : ${decodeURIComponent(location.pathname)}`,
+      `method    : ${L.method}`,
+      `folder    : ${L.root}`,
+      `dirs      : ${L.dirs || '-'}`,
+      `read      : ${L.read.length}`,
+      `ignored   : ${L.ignored.length}  ${Object.entries(ign).sort((a, b) => b[1] - a[1]).map(([e, n]) => `${e}×${n}`).join(' ')}`,
+      `skip dirs : ${L.skipDirs.length}`,
+      `too big   : ${L.tooBig.length}`,
+      `errors    : ${L.errors.length}`,
+      res ? `result    : modules ${res.modules.length}, screens ${res.screens}, edges ${res.edges}, unresolved ${res.unresolved}` : 'result    : (analyze failed)',
+      ...(res ? sec('modules', res.modules.map((m) => `${m.id || ''} ${m.name}  [${m.kind || '-'} / ${m.lang || '-'}]  ${m.path}`)) : []),
+      ...sec('errors', L.errors),
+      ...sec('read files', L.read.sort()),
+      ...sec('too big (> 5 MB)', L.tooBig),
+      ...sec('skipped folders (bin/obj/packages/...)', L.skipDirs.sort()),
+      ...sec('ignored files', L.ignored.sort()),
+      '',
+    ].join('\r\n');
+  }
+  function saveLog() {
+    if (!loadLog) return;
+    download(`screen-map_log_${safeName(loadLog.root)}_${today()}.txt`, '\ufeff' + logText(), 'text/plain;charset=utf-8');
+  }
+  // Shown under the status line even when analysis failed and S is still empty.
+  function renderLogButton() {
+    const slot = $('log-slot');
+    if (!slot) return;
+    slot.replaceChildren(...(loadLog ? [
+      h('button', { onclick: saveLog }, t().saveLog),
+      h('span', { class: 'hint small' }, ' ' + t().logHint(loadLog.read.length, loadLog.ignored.length, loadLog.errors.length)),
+    ] : []));
+  }
   async function openJson(file) {
     try {
       const data = JSON.parse(await file.text());
@@ -1433,10 +1581,11 @@ const SMUI = (() => {
     $('lang-zh').classList.toggle('on', lang === 'zh');
     const tabs = $('tabs');
     tabs.replaceChildren(...t().tabs.map((name, i) => h('button', {
-      class: 'tab' + (i === tab ? ' on' : ''), disabled: i > 0 && !S, onclick: () => setTab(i),
+      class: 'tab' + (i === tab ? ' on' : ''), disabled: i > 0 && !S?.screens?.length, onclick: () => setTab(i),
     }, name)));
     const views = [renderLoad, renderMap, renderOutput];
     $('view').replaceChildren(views[tab]());
+    if (tab === 0) renderLogButton();
   }
   function setTab(i) { tab = i; renderAll(); window.scrollTo(0, 0); }
 
@@ -1461,7 +1610,7 @@ const SMUI = (() => {
   function renderLoad() {
     const x = t();
     const folderInput = h('input', { type: 'file', id: 'folder-input', webkitdirectory: true, multiple: true, hidden: true,
-      onchange: (e) => e.target.files.length && readAll(collectFromInput(e.target.files)) });
+      onchange: (e) => e.target.files.length && pickedFromInput(e.target.files) });
     const jsonInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: (e) => e.target.files[0] && openJson(e.target.files[0]) });
     const box = h('div', { class: 'panel' },
       h('p', { class: 'lead' }, x.steps),
@@ -1472,7 +1621,8 @@ const SMUI = (() => {
       h('p', { class: 'hint' }, x.pickHint),
       h('p', { class: 'hint warn' }, x.pickWarn),
       folderInput, jsonInput,
-      h('p', { id: 'load-status', class: 'status' }));
+      h('p', { id: 'load-status', class: 'status' }),
+      h('p', { id: 'log-slot' }));
     if (S) {
       const v = SMReport.view(S);
       const info = S.loadInfo || {};
@@ -1480,12 +1630,23 @@ const SMUI = (() => {
         h('p', { class: 'ok' }, x.done(info.files ?? '-', S.modules.length, S.screens.length, S.edges.length)),
         info.sjis ? h('p', {}, x.sjis(info.sjis)) : null,
         info.skipped ? h('p', { class: 'warn' }, x.skipped(info.skipped)) : null,
-        S.screens.length ? null : h('p', { class: 'warn' }, x.noScreen),
+        S.screens.length ? null : renderNoScreen(info.ignored),
+        loadLog?.errors.length ? h('p', { class: 'warn' }, x.hadErrors(loadLog.errors.length)) : null,
         S.unresolved?.length ? h('details', {}, h('summary', {}, x.unresolved(S.unresolved.length)),
           h('ul', { class: 'small' }, S.unresolved.slice(0, 200).map((u) => h('li', {}, `${u.raw}（${u.count}）`)))) : null,
         v.screens.length ? h('button', { class: 'primary', onclick: () => setTab(1) }, x.next) : null));
     }
     return box;
+  }
+
+  function renderNoScreen(ignored) {
+    const x = t();
+    const { reasons, top } = SMCore.whyNoScreens(ignored);
+    return h('div', { class: 'warn' },
+      h('p', {}, x.noScreen),
+      reasons.length ? h('ul', {}, reasons.map((r) => h('li', {}, x.why[r]))) : null,
+      top.length ? h('p', { class: 'small muted' }, x.ignoredFiles(top.map(([e, n]) => `${e} × ${n}`).join('、'))) : null,
+      h('p', {}, x.noScreenTry));
   }
 
   function renderModules() {
