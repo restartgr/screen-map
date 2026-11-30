@@ -17,7 +17,7 @@ const SMReport = (() => {
       cEntry: '起点', cTo: '遷移先', cOp: '操作', none: 'なし',
       ops: { button: 'ボタン', link: 'リンク', menu: 'メニュー', list: '一覧の行を選択', key: 'キー', load: '画面を開くと自動で', other: '処理の中で' },
       q: (s) => `「${s}」`, keyLabel: (k) => `${k} キー`,
-      kinds: { web: 'Web（ASP.NET）', winapp: 'Windows アプリ', library: 'クラスライブラリ', console: 'コンソール', other: 'その他' },
+      kinds: { web: 'Web（ASP.NET）', asp: 'Web（クラシック ASP）', winapp: 'Windows アプリ', library: 'クラスライブラリ', console: 'コンソール', other: 'その他' },
       master: '共通メニュー（マスターページ）', masterNote: (n) => `このマスターページを使う画面（${n} 画面）からは、すべて以下の画面へ遷移できます。`,
       masterLabel: (i) => `共通メニュー${i}`,
       treeNote: '起点画面から、遷移できる画面を階層で表しています。「操作 → 画面」は、その操作で次の画面へ進むことを表します。同じ画面が二度目に出る場合は「（↑ 既出）」として展開しません。',
@@ -54,7 +54,7 @@ const SMReport = (() => {
       cEntry: '起点', cTo: '可以跳转到', cOp: '操作', none: '无',
       ops: { button: '按钮', link: '链接', menu: '菜单', list: '选择列表中的一行', key: '按键', load: '打开画面时自动', other: '处理过程中' },
       q: (s) => `「${s}」`, keyLabel: (k) => `${k} 键`,
-      kinds: { web: 'Web（ASP.NET）', winapp: 'Windows 程序', library: '类库', console: '控制台', other: '其他' },
+      kinds: { web: 'Web（ASP.NET）', asp: 'Web（经典 ASP）', winapp: 'Windows 程序', library: '类库', console: '控制台', other: '其他' },
       master: '公共菜单（母版页）', masterNote: (n) => `使用这个母版页的画面（${n} 个）都可以跳转到以下画面。`,
       masterLabel: (i) => `公共菜单${i}`,
       treeNote: '从起点画面出发，按层级列出可以跳转到的画面。「操作 → 画面」表示通过这个操作进入下一个画面。同一个画面第二次出现时标记「（↑ 已出现）」，不再展开。',
@@ -209,7 +209,7 @@ const SMReport = (() => {
     const v = view(st);
     return {
       noIncoming: v.screens.filter((s) => !s.entry && v.inc.get(s.key).length === 0 && !v.viaMaster.has(s.key)),
-      noTitle: v.screens.filter((s) => !s.titleFound && s.name === (s.kind === 'aspx' ? s.file.replace(/^.*\//, '').replace(/\.aspx$/i, '') : s.program)),
+      noTitle: v.screens.filter((s) => !s.titleFound && s.name === (s.kind === 'aspx' || s.kind === 'asp' ? s.file.replace(/^.*\//, '').replace(/\.aspx?$/i, '') : s.program)),
     };
   }
 

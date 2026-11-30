@@ -1,6 +1,6 @@
 # screen-map — 画面遷移 説明書メーカー
 
-老旧日本系统（VB6 / VB.NET / C# WinForms / ASP.NET WebForms）的「模块关系・画面一览・画面跳转」整理工具。
+老旧日本系统（VB6 / VB.NET / C# WinForms / ASP.NET WebForms / 经典 ASP）的「模块关系・画面一览・画面跳转」整理工具。
 单个 HTML 文件，用 Chrome / Edge 双击打开即可，不联网、不调用大模型，代码只在本机读取。
 
 [在线示例](https://restartgr.github.io/screen-map/?demo=1) 会直接解析[本仓库创作的十页 WebForms 小商店](examples/webforms-shop/README.md)：10 个画面、13 条普通跳转和 1 个公共菜单。页面也可手动选择本地项目文件夹；示例不包含真实客户代码。
@@ -33,7 +33,8 @@
 | VB.NET / C# WinForms | `Me.Text` / `this.Text`，`lblTitle.Text` | `FrmX.Show/ShowDialog`、创建后调用 `Show/ShowDialog`、`ShowForm(Of FrmX)` | `MainForm`、`StartupObject`、`Application.Run` |
 | VB6 | `.frm` 的 `Caption` | `frmX.Show` | `.vbp` 的 `Startup` |
 | ASP.NET WebForms | `Title=`、`<title>`、`Page.Title`、`lblTitle` | 代码和标记里的 `*.aspx`、URL 常量、用户控件、母版页菜单 | `loginUrl` / `defaultUrl` / `Default.aspx` |
-| 模块 | `.sln` / `.vbproj` / `.csproj` / `.vbp` / Web 站点 | `ProjectReference`、对自家 DLL 的 `Reference` | |
+| 经典 ASP（`.asp`） | `<title>`；多数页面共用同一个 `<title>`（系统名）时改用 `<h1>`〜`<h3>` | `<a href>`、`<form action>`、`onclick` / `javascript:` 里的 `location.href`・`window.open`（包括 `<script>` 和 `<script src>` 引用的 `.js` 里的函数）、`Response.Write` 输出的链接、`Response.Redirect` / `Server.Transfer`（包括变量）。被 `<!-- #include -->` 的文件不算画面，里面的链接按公共菜单处理 | 应用根目录的 `default.asp` / `index.asp` / `login.asp`，否则 `*logon.asp` / `*login.asp` |
+| 模块 | `.sln` / `.vbproj` / `.csproj` / `.vbp` / Web 站点；经典 ASP 按应用文件夹分（有 `global.asa` 的文件夹，否则 `.asp` 所在的上一两层文件夹） | `ProjectReference`、对自家 DLL 的 `Reference` | |
 
 每条跳转都会写出**操作方式**（不出现函数名、控件名）：
 
