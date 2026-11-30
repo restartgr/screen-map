@@ -293,3 +293,35 @@ End Function
   assert.match(report.opText(e, 'zh'), /数据库中登记的项目·推测/);
   console.log('classic ASP DB menu checks passed');
 }
+
+// Classic ASP: page paths held in VBScript variables, as written in real in-house systems (from load logs)
+{
+  const cases = [
+    ['var with concat', `url = "./kosu2.asp?shainb=" & shainb\nRW "<input type=button value='戻る' onclick=""location.href='" & url & "'"">"`, ['kosu2.asp:button「戻る」']],
+    ['chained var', `url = "./kosu2.asp?shainb=" & shainb\nurl_ = url & "&mode=1"\nRW "<input type=button value='戻る' onclick=""location.href='" & url_ & "'"">"`, ['kosu2.asp:button「戻る」']],
+    ['self-append keeps the page', `url = "a.asp?x=1"\nurl = url & "&y=2"\nResponse.Write "<a href='" & url & "'>A</a>"`, ['a.asp:link「A」']],
+    ['Const + Redirect', `Const BASE_FILE = "bp_edit.asp"\nResponse.Redirect HOME_URL & BASE_FILE & "?shainb=" & x`, ['bp_edit.asp:other']],
+    ['form action var unquoted', `url = "kosu2.asp?shainb=" & s\nRW "<form name=myForm method=post action=" & url & "?mode=2>"\nRW "<input type=submit value='登録'>"\nRW "</form>"`, ['kosu2.asp:button「登録」']],
+    ['if/else two values', `If a Then\n  url = "a.asp"\nElse\n  url = "b.asp"\nEnd If\nResponse.Write "<a href='" & url & "'>次へ</a>"`, ['a.asp:link「次へ」', 'b.asp:link「次へ」']],
+    ['one-line If', `If a Then url = "a.asp" Else url = "b.asp"\nResponse.Redirect url`, ['a.asp:other', 'b.asp:other']],
+    ['colon statements', `Dim url : url = "a.asp"\nResponse.Redirect url`, ['a.asp:other']],
+    ['option values in select', `url = "a.asp?s=" & s\nRW "<select name=sel1 onChange='location.href=value;'>"\nRW "<option value='" & url & "&k=1'>一覧</option>"\nRW "</select>"`, ['a.asp:menu「一覧」']],
+    ['Server.Transfer var', `nextPage = "sub/c.asp"\nServer.Transfer nextPage`, ['sub/c.asp:other']],
+    ['var in <%= %>', `url = "a.asp"\n%><a href="<%=url%>?x=1">A</a><%`, ['a.asp:link「A」']],
+    ['var in a written script', `url = "a.asp"\nRW "<script>function go(){ location.href='" & url & "'; }</script>"\nRW "<input type=button value='行く' onclick='go()'>"`, ['a.asp:button「行く」']],
+    ['line continuation', `RW "<a href='a.asp?x=" & _\n  x & "'>続き</a>"`, ['a.asp:link「続き」']],
+    ['Chr(34) quotes', `Response.Write "<a href=" & Chr(34) & "a.asp" & Chr(34) & ">C34</a>"`, ['a.asp:link「C34」']],
+    ['link text before title', `Response.Write "<a href='a.asp' title='詳細を表示'>詳細</a>"`, ['a.asp:link「詳細」']],
+    ['comments ignored', `' Response.Redirect "a.asp"\nRem Response.Redirect "b.asp"`, []],
+    ['self post ignored', `RW "<form method=post action=''>"`, []],
+    ['JS function parameter', `RW "<input type=button value='X' onclick=""go('b.asp')"">"\nRW "<script>function go(u){ location.href = u; }</script>"`, ['b.asp:button「X」']],
+  ];
+  const others = ['a.asp', 'b.asp', 'kosu2.asp', 'bp_edit.asp', 'sub/c.asp'].map((n) => ({ path: 'V/app/' + n, text: `<html><title>${n}</title><table></table></html>` }));
+  for (const [name, body, want] of cases) {
+    const r = core.analyze([{ path: 'V/app/p.asp', text: `<html><title>p</title><body><%\n${body}\n%></body></html>` }, ...others]);
+    const got = r.edges.filter((e) => e.from === 'asp:V/app/p.asp')
+      .map((e) => e.to.replace('asp:V/app/', '') + ':' + e.triggers.map((t) => t.type + (t.label ? `「${t.label}」` : '')).join(',')).sort();
+    assert.deepEqual(got, [...want].sort(), name);
+  }
+  console.log('classic ASP variable checks passed');
+}
