@@ -248,3 +248,48 @@ function goB() {
   assert.match(h, /code: Response\.Write "<input type=button name=setmem/, 'original line kept for the log');
   console.log('classic ASP sub-window button checks passed');
 }
+
+// Classic ASP: pages writing HTML from Subs stay screens; a menu built from a database
+{
+  const files = [
+    { path: 'D/ampd/bp/bp.asp', text: '<%\nCall Main()\nSub Main()\n  RW "<input type=button value=\'消化表\' onclick=""window.open(\'./forcast.asp?s=1\')"">"\nEnd Sub\nSub RW(s)\n  Response.Write s\nEnd Sub\n%>' },
+    { path: 'D/ampd/bp/forcast.asp', text: '<%\nOption Explicit\nDim a\nmain\nSub main()\n  Response.Write "<table></table>"\nEnd Sub\n%>' },
+    { path: 'D/ampd/lib/CommonFunc.asp', text: '<%\nOption Explicit\nFunction Fmt(x)\n  Fmt = x\nEnd Function\n%>' },
+    { path: 'D/ampd/workflow/wf_menu.asp', text: '<html><title>m</title><a href="wf_menu2.asp?g=1">一般</a></html>' },
+    { path: 'D/ampd/workflow/wf_menu2.asp', text: `<html><title>m2</title><body><%
+Set ObjRS = Conn.Execute(sql)
+Do While Not ObjRS.EOF
+  Response.Write MakeLink(ObjRS("path"), ObjRS("post"), ObjRS("target"), ObjRS("content"))
+  ObjRS.MoveNext
+Loop
+Function MakeLink(dt_path, dt_post, dt_target, dt_content)
+  ret = ret & "<a href=" & dt_path
+  If dt_post = True then
+    ret = ret & "?shainb=" & shainb
+  End If
+  If dt_target <> "" then ret = ret & " target=" & dt_target
+  ret = ret & ">" & dt_content & "</a><br>" & vbCrLf
+  MakeLink = ret
+End Function
+%></body></html>` },
+    { path: 'D/ampd/yoyaku/shin_yoyaku_all.asp', text: '<html><title>予約</title><table></table></html>' },
+    { path: 'D/ampd/register/keiyakusho.asp', text: '<html><title>契約書</title><table></table></html>' },
+    { path: 'D/ampd/register/linked.asp', text: '<html><title>l</title></html>' },
+    { path: 'D/ampd/register/other.asp', text: '<html><title>o</title><a href="linked.asp">l</a></html>' },
+  ];
+  const r = core.analyze(files);
+  const key = (p) => 'asp:D/ampd/' + p;
+  const trig = (a, b) => (r.edges.find((e) => e.from === key(a) && e.to === key(b)) || {}).triggers;
+  assert.ok(r.screens.some((s) => s.key === key('bp/forcast.asp')) && r.screens.some((s) => s.key === key('bp/bp.asp')), 'pages writing HTML from Subs are screens');
+  assert.ok(!r.screens.some((s) => s.file.endsWith('CommonFunc.asp')), 'function-only file is not a screen');
+  assert.deepEqual(trig('bp/bp.asp', 'bp/forcast.asp'), [{ type: 'button', label: '消化表' }], 'RW helper writes the button');
+  assert.deepEqual(trig('workflow/wf_menu2.asp', 'yoyaku/shin_yoyaku_all.asp'), [{ type: 'dbmenu', label: '' }], 'DB menu, estimated');
+  assert.deepEqual(trig('workflow/wf_menu2.asp', 'register/keiyakusho.asp'), [{ type: 'dbmenu', label: '' }]);
+  assert.equal(trig('workflow/wf_menu2.asp', 'register/linked.asp'), undefined, 'a page with a known parent is not guessed');
+  assert.equal(trig('workflow/wf_menu2.asp', 'bp/forcast.asp'), undefined, 'a page whose name is written somewhere is not guessed');
+  assert.ok(r.diag.dbMenus.some((l) => l.startsWith('D/ampd/workflow/wf_menu2.asp')));
+  const e = r.edges.find((x) => x.to === key('register/keiyakusho.asp'));
+  assert.match(report.opText(e, 'ja'), /DBに登録された項目・推定/);
+  assert.match(report.opText(e, 'zh'), /数据库中登记的项目·推测/);
+  console.log('classic ASP DB menu checks passed');
+}
