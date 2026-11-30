@@ -185,9 +185,13 @@ const SMCore = (() => {
 
   const DEFAULT_TITLES = /^(untitled page|無題のページ|page sans titre)$/i;
   const attr = (tag, name) => {
-    const m = tag.match(new RegExp('\\b' + name + '\\s*=\\s*"([^"]*)"', 'i'));
-    return m ? m[1] : null;
+    // value="x", value='x' (common inside Response.Write "..."), value=x
+    const m = tag.match(new RegExp('(?:^|[\\s"\'])' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s"\'>]+))', 'i'));
+    return m ? m[1] ?? m[2] ?? m[3] : null;
   };
+  // A start tag; a ">" inside a quoted attribute (onclick="if (a > b) ...") does not end it.
+  // Unbalanced quotes (VBScript strings cut by & var &) fall back to the first ">".
+  const TAG_RE = /<([A-Za-z][\w:]*)\b((?:"[^"\n]*"|'[^'\n]*'|[^'">])*|[^>]*)>/g;
   const clean = (s) => s.replace(/\s+/g, ' ').trim();
   // "受注(&O)" / "&Order" -> "受注" / "Order"
   const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
@@ -352,7 +356,7 @@ const SMCore = (() => {
   function markupLinks(markup, { tagsOnly = false } = {}) {
     const out = [];
     let rest = markup.replace(/<%@[\s\S]*?%>/g, '');
-    for (const m of allMatches(/<([A-Za-z][\w:]*)\b([^>]*)>/g, rest)) {
+    for (const m of allMatches(TAG_RE, rest)) {
       const toks = aspxTokens(m[2]);
       if (!toks.length) continue;
       const trig = tagTrigger(m, rest);
@@ -395,7 +399,16 @@ const SMCore = (() => {
     if (vars.size) code = code.replace(/"\s*&\s*(\w+)\s*&\s*"/g, (all, id) => { const v = vars.get(id.toLowerCase()); return v ? v.replace(/[?#].*$/, '') : all; });
     return { markup: stripMarkup(markup), code };
   }
-  const INCLUDE_RE = /<!--\s*#include\s+(?:file|virtual)\s*=\s*["']?([^"'\s>]+)["']?\s*-->/gi;
+  // The text Response.Write sends to the browser: the string literals of each call, "" unescaped,
+  // variables dropped, one call per line.
+  function writtenHtml(code) {
+    const out = [];
+    for (const m of code.matchAll(/\bResponse\.Write\b\s*\(?([^\r\n]*)/gi)) {
+      out.push(allMatches(/"((?:[^"]|"")*)"/g, m[1]).map((s) => s[1].replace(/""/g, '"')).join(''));
+    }
+    return out.join('\n');
+  }
+  const INCLUDE_RE =/<!--\s*#include\s+(?:file|virtual)\s*=\s*["']?([^"'\s>]+)["']?\s*-->/gi;
 
   // Client-side navigation: location.href = "x.asp", window.open("x.asp"), form.action = "x.asp" ...
   const JS_NAV = /(?:location(?:\.href)?\s*=|location\.(?:replace|assign)\s*\(|\bopen\s*\(|\.action\s*=|\.navigate\s*\(|show(?:Modal|Modeless)Dialog\s*\()\s*['"]([^'"\s)+]*?\.aspx?)(?![\w.]*\w)/gi;
@@ -574,8 +587,8 @@ const SMCore = (() => {
   // Buttons / links whose onclick (or href="javascript:...") navigates, directly or through a function.
   function scriptedLinks(markup, funcs) {
     const out = [];
-    for (const m of allMatches(/<([A-Za-z][\w:]*)\b([^>]*)>/g, markup)) {
-      const handlers = allMatches(/\bon[a-z]+\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, m[2]).map((h) => h[1] ?? h[2]);
+    for (const m of allMatches(TAG_RE, markup)) {
+      const handlers = allMatches(/\bon[a-z]+\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi, m[2]).map((h) => h[1] ?? h[2] ?? h[3]);
       const href = attr(m[2], 'href');
       if (href && /^\s*javascript:/i.test(href)) handlers.push(href);
       const urls = new Set();
@@ -595,7 +608,7 @@ const SMCore = (() => {
 
   // ASP.NET server controls: ID -> {type, label}; method -> [{ctrl, event}] from OnClick="..." etc.
   function aspControls(markup, controls, wiring) {
-    for (const m of allMatches(/<([A-Za-z][\w:]*)\b([^>]*)>/g, markup)) {
+    for (const m of allMatches(TAG_RE, markup)) {
       const id = attr(m[2], 'ID');
       if (!id) continue;
       let type = m[1].split(':').pop();
@@ -1248,11 +1261,21 @@ const SMCore = (() => {
     }
     const fnCache = new Map(); // path -> functions, each file parsed once
     const functionsOf = (path, text) => fnCache.get(path) || fnCache.set(path, jsFunctions(text)).get(path);
-    function funcsFor(f, parts) {
+    // Functions that open a page, defined in exactly one .js file: a page calling one it does not visibly
+    // link (script tag built in a way not recognised) still reaches it.
+    const globalFns = new Map(); // name -> {body, file} | null when defined in several files
+    for (const js of jsFiles) for (const [k, v] of functionsOf(js.path, js.code)) {
+      if (k.startsWith('=') || !/\.aspx?\b/i.test(v)) continue;
+      globalFns.set(k, globalFns.has(k) && globalFns.get(k)?.file !== js.path ? null : { body: v, file: js.path });
+    }
+    function funcsFor(f, parts, { global = true } = {}) {
       const funcs = new Map();
+      if (global) for (const [k, v] of globalFns) if (v) funcs.set(k, v.body);
       for (const p of parts) {
         for (const js of scriptFiles(p)) for (const [k, v] of functionsOf(js.path, js.code)) funcs.set(k, v);
         for (const [k, v] of functionsOf(p.path, p.asp.markup)) funcs.set(k, v);
+        // <script> written by Response.Write "function x() {" ...
+        for (const [k, v] of functionsOf(p.path + '#written', writtenHtml(p.asp.code))) funcs.set(k, v);
       }
       return funcs;
     }
@@ -1411,6 +1434,8 @@ const SMCore = (() => {
       return `used: on*/href attr ${attr} (pages ${pages.size}), event binding ${bind}, other script ${script}, server code ${server}` +
         (at.length ? `; at ${at.join(', ')}` : '');
     }
+    // The original line, for logs saved with code lines (the reader can untick that before saving).
+    const rawLine = (line) => `\r\n        code: ${line.replace(/\t/g, ' ').trim().slice(0, 240)}`;
     const lineNo = (text, i) => { let n = 1; for (let k = text.indexOf('\n'); k >= 0 && k < i; k = text.indexOf('\n', k + 1)) n++; return n; };
 
     // Navigation whose line names no page: the URL is built at run time (variable, DB value, concatenation).
@@ -1453,7 +1478,7 @@ const SMCore = (() => {
               extra = /\.aspx?\b/i.test(body) ? '  [a page name is elsewhere in the function]' : '  [no page name in the function]';
             } else extra = '  [top level of script]';
           }
-          if (n++ < 10 && lines.length < 400) lines.push(`${g.path}:${lineNo(g.text, m.index)}  ${kind}  ${pl.where}${extra}\r\n        ${shape(line, '')}`);
+          if (n++ < 10 && lines.length < 400) lines.push(`${g.path}:${lineNo(g.text, m.index)}  ${kind}  ${pl.where}${extra}\r\n        ${shape(line, '')}${rawLine(line)}`);
         }
       }
       return { lines, kinds, perFile };
@@ -1464,7 +1489,7 @@ const SMCore = (() => {
       const i = g ? g.text.toLowerCase().indexOf(needle) : -1;
       if (i < 0) return `    ${from}  (written in an included file or built from parts)`;
       const ls = g.text.lastIndexOf('\n', i) + 1, le = g.text.indexOf('\n', i);
-      return `    ${from}:${lineNo(g.text, i)}  ${placeOf(g, i).where}\r\n        ${shape(g.text.slice(ls, le < 0 ? undefined : le), basename(needle))}`;
+      return `    ${from}:${lineNo(g.text, i)}  ${placeOf(g, i).where}\r\n        ${shape(g.text.slice(ls, le < 0 ? undefined : le), basename(needle))}${rawLine(g.text.slice(ls, le < 0 ? undefined : le))}`;
     }
 
     function diagnostics() {
@@ -1516,13 +1541,50 @@ const SMCore = (() => {
                 }
                 const users = ext(g.path) === 'js' ? ` (linked by ${jsUsers.get(g.path) || 0} pages)` : '';
                 lines.push(`    ${g.path}:${lineNo(g.text, i)}${users}  ${pl.where}${needle === st ? '  (name without .asp)' : ''}${extra}`);
-                lines.push(`        ${shape(g.text.slice(ls, le < 0 ? undefined : le), name)}`);
+                lines.push(`        ${shape(g.text.slice(ls, le < 0 ? undefined : le), name)}${rawLine(g.text.slice(ls, le < 0 ? undefined : le))}`);
                 n++;
               }
             }
           }
           if (n === 0) lines.push('    (file name not written anywhere)');
           orphans.push(lines.join('\n'));
+        }
+      }
+      // Buttons / links whose handler calls a function: is the function found, and does it hold a page name?
+      const handlerLines = [];
+      const BUILTIN = new Set(('alert confirm prompt return if void eval parseint parsefloat settimeout setinterval cleartimeout escape unescape ' +
+        'encodeuricomponent decodeuricomponent encodeuri isnan number string boolean date array object math regexp new typeof ' +
+        'document window history location self parent top opener event this navigator screen').split(' '));
+      for (const s of web) {
+        const f = byLower.get(s.file.toLowerCase());
+        if (!f || !f.asp || handlerLines.length >= 400) continue;
+        const local = funcsFor(f, [f, ...includeClosure(f)], { global: false });
+        const all = funcsFor(f, [f, ...includeClosure(f)]);
+        let n = 0;
+        for (const [src, text] of [['markup', f.asp.markup], ['Response.Write', writtenHtml(f.asp.code)]]) {
+          for (const m of allMatches(TAG_RE, text)) {
+            const hs = allMatches(/\bon[a-z]+\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi, m[2]).map((h) => h[1] ?? h[2] ?? h[3]);
+            const href = attr(m[2], 'href');
+            if (href && /^\s*javascript:/i.test(href)) hs.push(href.replace(/^\s*javascript:/i, ''));
+            for (const h of hs) for (const c of allMatches(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(/g, h)) {
+              const name = c[1].toLowerCase();
+              if (BUILTIN.has(name) || n >= 10) continue;
+              let state;
+              if (local.has(name)) state = funcUrls(name, local).length ? null : 'found, but no page name inside (URL built at run time)';
+              else if (all.has(name)) state = `found only in ${globalFns.get(name).file} (not linked from this page; used anyway)`;
+              else {
+                const defs = jsFiles.filter((j) => functionsOf(j.path, j.code).has(name)).map((j) => j.path);
+                state = defs.length ? `defined in ${defs.slice(0, 3).join(', ')}${defs.length > 3 ? ' ...' : ''} (not linked from this page)` : 'not defined in any read .js / page';
+              }
+              if (!state) continue;
+              const i = f.text.indexOf(c[1] + '(') >= 0 ? f.text.indexOf(c[1] + '(') : f.text.search(new RegExp(c[1].replace(/\$/g, '\\$') + '\\s*\\('));
+              const ls = f.text.lastIndexOf('\n', i) + 1, le = f.text.indexOf('\n', i);
+              const line = i >= 0 ? f.text.slice(ls, le < 0 ? undefined : le) : '';
+              handlerLines.push(`${s.file}${i >= 0 ? ':' + lineNo(f.text, i) : ''}  <${m[1].toLowerCase()}> in ${src} calls a function: ${state}` +
+                (line ? `\r\n        ${shape(line, '')}${rawLine(line)}` : ''));
+              n++;
+            }
+          }
         }
       }
       const kind = new Map([...screens.values()].map((s) => [s.key, s.file]));
@@ -1538,6 +1600,7 @@ const SMCore = (() => {
       return {
         pages, orphans, edges: edgeLines, fallback: { ...via },
         unresolvedAt,
+        handlers: handlerLines,
         runtimeNav: dyn.lines,
         runtimeNavKinds: dyn.kinds,
         badRefs: note.badRefs.slice(0, 400).map(refLine),

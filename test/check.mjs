@@ -216,6 +216,35 @@ function goB() {
   assert.ok(d.unresolvedAt.some((l) => l.startsWith('gone.asp') && /L\/app\/a\.asp:8/.test(l)), 'unresolved link with its line');
   assert.ok(d.badRefs.some((l) => /#include {2}-> nope\.inc/.test(l)) && d.badRefs.some((l) => /<script src> {2}-> missing_Call\.js/.test(l)));
   assert.ok(d.guessed.some((l) => /a\.asp {2}-> L\/app\/x\/b\.asp/.test(l)), 'tail guess listed');
-  assert.ok(!JSON.stringify(d).includes('strNext') && !JSON.stringify(d).includes('BASE'), 'no identifiers in the log');
+  const noCode = JSON.stringify(d).replace(/\\r\\n {8}code: (?:[^"\\]|\\.)*?(?=\\r\\n|")/g, '');
+  assert.ok(JSON.stringify(d).includes('code: <% Response.Redirect strNext'), 'original line kept for the log');
+  assert.ok(!noCode.includes('strNext') && !noCode.includes('BASE'), 'without code lines the log keeps no identifiers');
   console.log('load log diagnostics checks passed');
+}
+
+// Classic ASP: a Response.Write button calling a sub-window function (shin_yoyaku_sub.asp case)
+{
+  const btn = `Response.Write "<input type=button name=setmem value='検索' onClick=""setMember('inp1', 'shain', 1, '名前検索入力')"">" & vbCrLf`;
+  const fn = 'function setMember(id, kind, n, t) {\n  var url = gRoot;\n  url += "SetMemberSubWin.asp?id=" + id;\n  window.open(url, "mem", "width=400");\n}';
+  const target = { path: 'B/ampd/workflow/common/SetMemberSubWin.asp', text: '<html><title>人検索小窓</title><table></table></html>' };
+  const sub = (text) => ({ path: 'B/ampd/yoyaku/shin_yoyaku_sub.asp', text });
+  const trigOf = (files) => {
+    const r = core.analyze([...files, target]);
+    return (r.edges.find((e) => e.from.endsWith('shin_yoyaku_sub.asp')) || {}).triggers;
+  };
+  const want = [{ type: 'button', label: '検索' }];
+  assert.deepEqual(trigOf([sub(`<html><script>${fn}</script><body><% ${btn} %></body></html>`)]), want, "value='x' in Response.Write");
+  const writtenFn = fn.split('\n').map((l) => `Response.Write "${l.replace(/"/g, '""')}" & vbCrLf`).join('\n');
+  assert.deepEqual(trigOf([sub(`<html><body><%\nResponse.Write "<script>"\n${writtenFn}\nResponse.Write "</script>"\n${btn} %></body></html>`)]), want, 'function written by Response.Write');
+  assert.deepEqual(trigOf([sub(`<html><body><% ${btn} %></body></html>`), { path: 'B/ampd/workflow/common/mem.js', text: fn }]), want, 'function in a .js the page does not visibly link');
+  assert.deepEqual(trigOf([sub('<html><script>function go(a){ if (a > 0) location.href = "../workflow/common/SetMemberSubWin.asp"; }</script><body><input type=button value="選ぶ" onclick="if (1 > 0) go(1)"></body></html>')]),
+    [{ type: 'button', label: '選ぶ' }], '">" inside a quoted handler');
+  assert.deepEqual(trigOf([sub(`<html><script>${fn}</script><body><input type=button value=検索 onclick=setMember(1)></body></html>`)]), want, 'unquoted handler and value');
+
+  const r = core.analyze([sub(`<html><body><%\n${btn}\nResponse.Write "<a href=""javascript:openX()"">X</a>"\n%><script>function openX() { window.open(u); }</script></body></html>`), target]);
+  const h = r.diag.handlers.join('\n');
+  assert.match(h, /calls a function: not defined in any read/, 'missing function reported');
+  assert.match(h, /calls a function: found, but no page name inside/, 'function without a page name reported');
+  assert.match(h, /code: Response\.Write "<input type=button name=setmem/, 'original line kept for the log');
+  console.log('classic ASP sub-window button checks passed');
 }

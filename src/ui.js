@@ -26,7 +26,8 @@ const SMUI = (() => {
       },
       ignoredFiles: (list) => `読み込まなかったファイル：${list}`,
       saveLog: '読み込みログを保存（.txt）',
-      logHint: (r, i, e) => `読み込み ${r}・対象外 ${i}・エラー ${e}。ファイル名とサイズだけで、中身は入りません。`,
+      logCode: 'ログにコード行を含める',
+      logHint: (r, i, e) => `読み込み ${r}・対象外 ${i}・エラー ${e}。ファイル全体は入りません。チェックすると、漏れの調査に必要な行だけ元のコードで入ります。`,
       hadErrors: (n) => `読み込み中のエラーが ${n} 件あります。「読み込みログを保存」で内容を確認できます。`,
       analyzeFailed: (m) => `解析でエラーが発生しました：${m}　「読み込みログを保存」して開発者に送ってください。`,
       noScreenTry: '.sln / .vbproj / .csproj / .vbp / .aspx / .asp / .frm / .vb / .cs があるフォルダを選び直してください。まず「10画面のサンプルで試す」で動きを確認することもできます。',
@@ -77,7 +78,8 @@ const SMUI = (() => {
       },
       ignoredFiles: (list) => `没有读取的文件：${list}`,
       saveLog: '下载读取日志（.txt）',
-      logHint: (r, i, e) => `读取 ${r}・未读取 ${i}・出错 ${e}。日志里只有文件名和大小，没有文件内容。`,
+      logCode: '日志中包含代码行',
+      logHint: (r, i, e) => `读取 ${r}・未读取 ${i}・出错 ${e}。日志不含整个文件；勾选后只附上排查漏抓所需的那几行原始代码。`,
       hadErrors: (n) => `读取时有 ${n} 个错误，可以点「下载读取日志」查看。`,
       analyzeFailed: (m) => `解析时出错：${m}　请点「下载读取日志」发给开发者。`,
       noScreenTry: '请重新选择有 .sln / .vbproj / .csproj / .vbp / .aspx / .asp / .frm / .vb / .cs 的文件夹。也可以先点「试用十页示例」看看效果。',
@@ -305,10 +307,12 @@ const SMUI = (() => {
     readAll(collectFromInput(fileList, log), log);
   }
 
+  let logCode = true; // add the original source line under each shape line
+  const dropCode = (s) => s.split(/\r?\n/).filter((l) => logCode || !/^\s+code: /.test(l)).join('\r\n');
   function logText() {
     const L = loadLog, x = t();
     const sec = (title, lines, max = 20000) => ['', `== ${title} (${lines.length}) ==`,
-      ...lines.slice(0, max), ...(lines.length > max ? [`... ${lines.length - max} more`] : [])];
+      ...lines.slice(0, max).map(dropCode), ...(lines.length > max ? [`... ${lines.length - max} more`] : [])];
     const ign = {};
     for (const p of L.ignored) countExt(ign, p.replace(/\s+\[.*$/, ''));
     const res = L.result;
@@ -330,10 +334,12 @@ const SMUI = (() => {
       ...(res ? sec('unresolved links (target page not found)', (res.unresolvedList || []).map((u) => `${u.raw}  ×${u.count}`)) : []),
       ...(res && res.diag ? [
         '', '== how to read the sections below ==',
-        'No code or screen text is written here: identifiers are shown as x, strings as "…",',
-        'Japanese text and numbers are removed. Only the page file name being looked for is kept.',
+        'Each line is shown as a shape: identifiers become x, strings "…", Japanese text and numbers are removed.',
+        logCode ? 'Lines starting with "code:" are the original source line (untick "include code lines" before saving to leave them out).'
+          : 'Original source lines were left out ("include code lines" was unticked).',
         `fallback  : ${JSON.stringify(res.diag.fallback)}`,
         `run-time navigation by kind : ${JSON.stringify(res.diag.runtimeNavKinds || {})}`,
+        ...sec('buttons / links calling a function that is missing or holds no page name', res.diag.handlers || []),
         ...sec('unresolved links: which page writes them, place kind, line shape', (res.diag.unresolvedAt || [])),
         ...sec('navigation with no page name on its line (URL built at run time: variable, DB value, concatenation), max 10 per file', res.diag.runtimeNav || []),
         ...sec('<script src> / #include pointing to no file', res.diag.badRefs || []),
@@ -361,6 +367,7 @@ const SMUI = (() => {
     if (!slot) return;
     slot.replaceChildren(...(loadLog ? [
       h('button', { onclick: saveLog }, t().saveLog),
+      h('label', { class: 'small' }, ' ', h('input', { type: 'checkbox', checked: logCode, onchange: (e) => { logCode = e.target.checked; } }), ' ' + t().logCode),
       h('span', { class: 'hint small' }, ' ' + t().logHint(loadLog.read.length, loadLog.ignored.length, loadLog.errors.length)),
     ] : []));
   }
