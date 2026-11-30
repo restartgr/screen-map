@@ -126,7 +126,7 @@ summary { cursor: pointer; font-weight: 600; }
 const SMCore = (() => {
   // ---- file selection ----
   const SKIP_DIRS = /(^|\/)(bin|obj|packages|node_modules|\.git|\.svn|\.vs|TestResults|_ReSharper[^/]*|_UpgradeReport_Files)(\/|$)/i;
-  const WANTED_EXT = /\.(sln|vbproj|csproj|vbp|frm|bas|cls|ctl|vb|cs|aspx|ascx|master|config|myapp|asp|inc|asa|js)$/i;
+  const WANTED_EXT = /\.(sln|vbproj|csproj|vbp|frm|bas|cls|ctl|vb|cs|aspx|ascx|master|config|myapp|asp|inc|asa|js|html?)$/i;
 
   function isWanted(path) {
     return WANTED_EXT.test(path) && !SKIP_DIRS.test(path);
@@ -231,7 +231,11 @@ const SMCore = (() => {
     return out;
   }
 
-  const stripMarkup = (text) => text.replace(/<!--[\s\S]*?-->/g, '').replace(/<%--[\s\S]*?--%>/g, '');
+  // HTML comments are dropped, but not inside <script>: old pages hide their whole script in
+  // "<!-- ... //-->", which would otherwise delete every function. Script comments are stripped instead.
+  const stripScript = (js) => stripCS(js.replace(/^[ \t]*<!--.*$/gm, '').replace(/-->/g, ''));
+  const stripMarkup = (text) => text.replace(/<%--[\s\S]*?--%>/g, '')
+    .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)|<!--[\s\S]*?-->/gi, (all, open, body, close) => (open ? open + stripScript(body) + close : ''));
 
   function cleanCode(path, text) {
     const e = ext(path);
@@ -472,6 +476,17 @@ const SMCore = (() => {
   // Client-side navigation: location.href = "x.asp", window.open("x.asp"), form.action = "x.asp" ...
   const JS_NAV = /(?:location(?:\.href)?\s*=|location\.(?:replace|assign)\s*\(|\bopen\s*\(|\.action\s*=|\.navigate\s*\(|show(?:Modal|Modeless)Dialog\s*\()\s*['"]([^'"\s)+]*?\.aspx?)(?![\w.]*\w)/gi;
   const jsNavTokens = (js) => allMatches(JS_NAV, js).map((m) => m[1]);
+  // Page URLs in string literals of script the user triggers: covers URLs built in variables
+  // (var url = "SetDateSubWin.asp?d=" + d; window.open(url ...)). Ajax endpoints are data, not screens.
+  const AJAX_BEFORE = /(?:\$\.(?:ajax|get|post|getJSON)|\.load|\bfetch|\burl\s*:|\.open\s*\(\s*["'](?:GET|POST)["']\s*,)\s*\(?\s*$/i;
+  function jsUrlTokens(js) {
+    const out = [];
+    for (const m of js.matchAll(/(["'])((?:(?!\1)[^\\\n]|\\.)*?\.aspx?\b(?:(?!\1)[^\\\n])*)\1/gi)) {
+      if (AJAX_BEFORE.test(js.slice(Math.max(0, m.index - 40), m.index))) continue;
+      for (const t of aspxTokens(m[2])) out.push(t);
+    }
+    return out;
+  }
   // function name -> body, for <script> blocks and .js files. Braces inside strings are skipped and a
   // body is capped, so minified libraries (jQuery etc.) stay linear.
   const MAX_FN = 20000;
@@ -493,19 +508,69 @@ const SMCore = (() => {
     }
     return map;
   }
-  const calledNames = (js) => new Set(allMatches(/\b(\w+)\s*\(/g, js).map((x) => x[1].toLowerCase()));
-  function funcUrls(name, funcs, depth = 0) {
+  // Functions a script calls or passes as a handler ($('#b').click(openCal)); callers look them up by name.
+  const calledNames = (js) => new Set(allMatches(/[A-Za-z_$][\w$]*/g, js).map((x) => x[0].toLowerCase()));
+  // URLs reachable from one function: its own page URLs plus those of functions it uses (3 levels).
+  const funcMemo = new WeakMap(); // funcs -> name -> urls
+  function funcUrls(name, funcs, depth = 0, seen = new Set()) {
     const body = funcs.get(name);
-    if (body == null) return [];
-    const out = jsNavTokens(body);
-    if (depth < 2) for (const c of calledNames(body)) if (c !== name && funcs.has(c)) out.push(...funcUrls(c, funcs, depth + 1));
+    if (body == null || seen.has(name)) return [];
+    let memo = funcMemo.get(funcs);
+    if (!memo) funcMemo.set(funcs, (memo = new Map()));
+    if (depth === 0 && memo.has(name)) return memo.get(name);
+    seen.add(name);
+    const out = jsUrlTokens(body);
+    if (depth < 3) for (const c of calledNames(body)) if (funcs.has(c)) out.push(...funcUrls(c, funcs, depth + 1, seen));
+    if (depth === 0) memo.set(name, out);
+    return out;
+  }
+  // The code of a call's arguments / an assignment's value starting at i: up to the closing ")" or ";".
+  function chunkAfter(js, i, max = 4000) {
+    let depth = 0;
+    const start = i, stop = Math.min(js.length, i + max);
+    while (i < stop) {
+      const c = js[i++];
+      if (c === '(' || c === '{' || c === '[') depth++;
+      else if (c === ')' || c === '}' || c === ']') { if (--depth < 0) break; }
+      else if (c === ';' && depth === 0) break;
+      else if (c === '"' || c === "'" || c === '`') {
+        while (i < stop && js[i] !== c && js[i] !== '\n') i += js[i] === '\\' ? 2 : 1;
+        i++;
+      }
+    }
+    return js.slice(start, i);
+  }
+  // Handlers bound in script: $('#btn').click(...), $('#btn').on('click', ...), $(document).on('click', '#btn', ...),
+  // document.getElementById('btn').onclick = ... / .addEventListener('click', ...). The element gives the label.
+  const BIND_RE = new RegExp([
+    String.raw`(?:\$|jQuery)\(\s*["']([#.][\w-]+)[^"']*["']\s*\)\s*\.\s*(?:on\s*\(\s*["'](?:click|dblclick|change)["']\s*,|(?:click|dblclick|change)\s*\()`,
+    String.raw`(?:\$|jQuery)\(\s*document\s*\)\s*\.\s*on\s*\(\s*["'](?:click|dblclick|change)["']\s*,\s*["']([#.][\w-]+)[^"']*["']\s*,`,
+    String.raw`getElementById\(\s*["']([\w-]+)["']\s*\)\s*\.\s*(?:on(?:click|dblclick|change)\s*=|addEventListener\s*\(\s*["'](?:click|dblclick|change)["']\s*,)`,
+  ].join('|'), 'gi');
+  function boundLinks(scripts, markup, funcs) {
+    const out = [];
+    for (const js of scripts) {
+      for (const m of js.matchAll(BIND_RE)) {
+        const sel = m[1] || m[2] || '#' + m[3];
+        const body = chunkAfter(js, m.index + m[0].length);
+        const urls = new Set(jsUrlTokens(body));
+        for (const c of calledNames(body)) for (const u of funcUrls(c, funcs)) urls.add(u);
+        if (!urls.size) continue;
+        const name = sel.slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = sel[0] === '#' ? new RegExp(String.raw`<([A-Za-z][\w:]*)\b([^>]*\b(?:id|name)\s*=\s*["']?` + name + String.raw`\b[^>]*)>`, 'i')
+          : new RegExp(String.raw`<([A-Za-z][\w:]*)\b([^>]*\bclass\s*=\s*["'][^"']*\b` + name + String.raw`\b[^>]*)>`, 'i');
+        const tag = re.exec(markup);
+        const trig = tag ? tagTrigger(tag, markup) : { type: 'other', label: '' };
+        for (const raw of urls) out.push({ raw, trig });
+      }
+    }
     return out;
   }
   // Buttons / links whose onclick (or href="javascript:...") navigates, directly or through a function.
   function scriptedLinks(markup, funcs) {
     const out = [];
     for (const m of allMatches(/<([A-Za-z][\w:]*)\b([^>]*)>/g, markup)) {
-      const handlers = allMatches(/\bon(?:click|dblclick|change)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, m[2]).map((h) => h[1] ?? h[2]);
+      const handlers = allMatches(/\bon[a-z]+\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, m[2]).map((h) => h[1] ?? h[2]);
       const href = attr(m[2], 'href');
       if (href && /^\s*javascript:/i.test(href)) handlers.push(href);
       const urls = new Set();
@@ -514,7 +579,9 @@ const SMCore = (() => {
         for (const c of calledNames(js)) for (const u of funcUrls(c, funcs)) urls.add(u);
       }
       if (!urls.size) continue;
-      const trig = tagTrigger(m, markup);
+      let trig = tagTrigger(m, markup);
+      // <img onclick> / <span onclick>: still something the user clicks
+      if (trig.type === 'other' && /\bon(?:click|dblclick)\s*=/i.test(m[2])) trig = { ...trig, type: 'button' };
       for (const raw of urls) out.push({ raw, trig });
     }
     return out;
@@ -542,7 +609,7 @@ const SMCore = (() => {
     files = files.filter((f) => isWanted(f.path)).map((f) => ({ path: norm(f.path), text: f.text, code: cleanCode(f.path, f.text) }));
     const byLower = new Map(files.map((f) => [f.path.toLowerCase(), f]));
     const ofExt = (...es) => files.filter((f) => es.includes(ext(f.path)));
-    for (const f of ofExt('asp', 'inc', 'asa')) { f.asp = splitAsp(f.text); f.code = f.asp.markup; }
+    for (const f of ofExt('asp', 'inc', 'asa', 'htm', 'html')) { f.asp = splitAsp(f.text); f.code = f.asp.markup; }
 
     // Paths written in pages. "/app/x.asp" is a virtual path: try each enclosing folder as the site root,
     // also without the first one or two segments (virtual directory names).
@@ -580,7 +647,10 @@ const SMCore = (() => {
       walk(f);
       return [...seen];
     };
-    const aspPages = ofExt('asp').filter((f) => !includedSet.has(f.path.toLowerCase()));
+    // Static .htm(l) pages of an ASP site (portal / menu pages) count when they link to .asp pages.
+    const hasAsp = ofExt('asp').length > 0;
+    const aspPages = [...ofExt('asp'), ...(hasAsp ? ofExt('htm', 'html').filter((f) => /\.asp\b/i.test(f.asp.markup)) : [])]
+      .filter((f) => !includedSet.has(f.path.toLowerCase()));
 
     // 1. Modules: .vbproj / .csproj / .vbp, plus ASP.NET "web site" folders (web.config without a project file)
     const modules = new Map(); // key -> module
@@ -1084,12 +1154,21 @@ const SMCore = (() => {
       }
       return out;
     }
+    // .js files linked from only a page or two are that page's own script: every page URL in them counts.
+    const jsUsers = new Map(); // js path -> number of pages linking it
+    for (const s of aspScreens) for (const js of scriptFiles(byLower.get(s.file.toLowerCase()))) jsUsers.set(js.path, (jsUsers.get(js.path) || 0) + 1);
+    const inlineScripts = (markup) => allMatches(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script\s*>/gi, markup).map((m) => m[1]);
     function aspOwnLinks(f, funcs) {
       const { markup, code } = f.asp;
+      const written = code.replace(/""/g, '"'); // HTML written by Response.Write "..."
+      const own = scriptFiles(f).filter((js) => (jsUsers.get(js.path) || 0) <= 2);
       const out = [
         ...markupLinks(markup),
         ...scriptedLinks(markup, funcs),
-        ...markupLinks(code.replace(/""/g, '"'), { tagsOnly: true }),
+        ...boundLinks([...inlineScripts(markup), ...own.map((js) => js.code)], markup, funcs),
+        ...own.flatMap((js) => jsUrlTokens(js.code)).map((raw) => ({ raw, trig: other })),
+        ...markupLinks(written, { tagsOnly: true }),
+        ...scriptedLinks(written, funcs),
         ...jsNavTokens(code).map((raw) => ({ raw, trig: other })),
         ...codeUrls(code, f).map((raw) => ({ raw, trig: other })),
       ];
@@ -1159,6 +1238,31 @@ const SMCore = (() => {
       masters.push({ key: f.path, name: basename(f.path), module: moduleOf(f.path), targets: [...targets.keys()], triggers, users });
     }
 
+    // For the load log: web pages with no transition in or out, and where their file name is written
+    // (path:line only, never the code), to see which way of linking was not understood.
+    function isolatedPages() {
+      const linked = new Set();
+      for (const e of edges.values()) { linked.add(e.from); linked.add(e.to); }
+      for (const m of masters) for (const k of m.targets) linked.add(k);
+      const out = [];
+      for (const s of screens.values()) {
+        if ((s.kind !== 'asp' && s.kind !== 'aspx') || linked.has(s.key)) continue;
+        const name = basename(s.file).toLowerCase();
+        const mentions = [];
+        for (const f of files) {
+          if (f.path === s.file || mentions.length >= 8) continue;
+          const lower = f.text.toLowerCase();
+          let i = lower.indexOf(name);
+          while (i >= 0 && mentions.length < 8) {
+            mentions.push(f.path + ':' + (lower.slice(0, i).split('\n').length));
+            i = lower.indexOf(name, i + name.length);
+          }
+        }
+        out.push({ file: s.file, mentions });
+      }
+      return out;
+    }
+
     // 6. Module kinds and dependencies
     const modByAssembly = new Map();
     for (const m of modules.values()) {
@@ -1221,6 +1325,7 @@ const SMCore = (() => {
       edges: [...edges.values()],
       masters,
       unresolved: [...unresolved].map(([raw, count]) => ({ raw, count })),
+      isolated: isolatedPages(),
     };
   }
 
@@ -1748,8 +1853,9 @@ const SMUI = (() => {
       renderLogButton();
       return;
     }
-    S = { rootName: root, ...r, loadInfo: { files: files.length, sjis: meta.sjis || 0, skipped: meta.skipped || 0, ignored: meta.ignored || {}, at: new Date().toISOString() } };
-    if (loadLog) loadLog.result = { modules: S.modules, screens: S.screens.length, edges: S.edges.length, unresolved: S.unresolved?.length || 0 };
+    const { isolated = [], ...found } = r;
+    S = { rootName: root, ...found, loadInfo: { files: files.length, sjis: meta.sjis || 0, skipped: meta.skipped || 0, ignored: meta.ignored || {}, at: new Date().toISOString() } };
+    if (loadLog) loadLog.result = { modules: S.modules, screens: S.screens.length, edges: S.edges.length, unresolved: S.unresolved?.length || 0, unresolvedList: S.unresolved || [], isolated };
     dirty = true;
     ui.linkMod = ''; ui.linkQ = '';
     selected = S.screens.find((s) => s.include && s.entry)?.key || S.screens.find((s) => s.include)?.key || null;
@@ -1813,6 +1919,8 @@ const SMUI = (() => {
       `errors    : ${L.errors.length}`,
       res ? `result    : modules ${res.modules.length}, screens ${res.screens}, edges ${res.edges}, unresolved ${res.unresolved}` : 'result    : (analyze failed)',
       ...(res ? sec('modules', res.modules.map((m) => `${m.id || ''} ${m.name}  [${m.kind || '-'} / ${m.lang || '-'}]  ${m.path}`)) : []),
+      ...(res ? sec('unresolved links (target page not found)', (res.unresolvedList || []).map((u) => `${u.raw}  ×${u.count}`)) : []),
+      ...(res ? sec('pages with no transition (where the file name is written: path:line)', (res.isolated || []).map((p) => `${p.file}\r\n    ${p.mentions.length ? p.mentions.join('\r\n    ') : '(not mentioned anywhere)'}`)) : []),
       ...sec('errors', L.errors),
       ...sec('read files', L.read.sort()),
       ...sec('too big (> 5 MB)', L.tooBig),

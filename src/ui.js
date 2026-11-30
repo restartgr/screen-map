@@ -261,8 +261,9 @@ const SMUI = (() => {
       renderLogButton();
       return;
     }
-    S = { rootName: root, ...r, loadInfo: { files: files.length, sjis: meta.sjis || 0, skipped: meta.skipped || 0, ignored: meta.ignored || {}, at: new Date().toISOString() } };
-    if (loadLog) loadLog.result = { modules: S.modules, screens: S.screens.length, edges: S.edges.length, unresolved: S.unresolved?.length || 0 };
+    const { isolated = [], ...found } = r;
+    S = { rootName: root, ...found, loadInfo: { files: files.length, sjis: meta.sjis || 0, skipped: meta.skipped || 0, ignored: meta.ignored || {}, at: new Date().toISOString() } };
+    if (loadLog) loadLog.result = { modules: S.modules, screens: S.screens.length, edges: S.edges.length, unresolved: S.unresolved?.length || 0, unresolvedList: S.unresolved || [], isolated };
     dirty = true;
     ui.linkMod = ''; ui.linkQ = '';
     selected = S.screens.find((s) => s.include && s.entry)?.key || S.screens.find((s) => s.include)?.key || null;
@@ -326,6 +327,8 @@ const SMUI = (() => {
       `errors    : ${L.errors.length}`,
       res ? `result    : modules ${res.modules.length}, screens ${res.screens}, edges ${res.edges}, unresolved ${res.unresolved}` : 'result    : (analyze failed)',
       ...(res ? sec('modules', res.modules.map((m) => `${m.id || ''} ${m.name}  [${m.kind || '-'} / ${m.lang || '-'}]  ${m.path}`)) : []),
+      ...(res ? sec('unresolved links (target page not found)', (res.unresolvedList || []).map((u) => `${u.raw}  ×${u.count}`)) : []),
+      ...(res ? sec('pages with no transition (where the file name is written: path:line)', (res.isolated || []).map((p) => `${p.file}\r\n    ${p.mentions.length ? p.mentions.join('\r\n    ') : '(not mentioned anywhere)'}`)) : []),
       ...sec('errors', L.errors),
       ...sec('read files', L.read.sort()),
       ...sec('too big (> 5 MB)', L.tooBig),

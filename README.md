@@ -20,7 +20,7 @@
 
 中途可以点「作業を保存」下载 `.json`，下次打开继续。需要保密时打开「名前を ID に置き換える」；AI 生成的图可在本机用「名前に戻す」恢复名称。
 
-读不出画面时，「① 读取」页会说明原因（发布目录、ASP.NET Core 等），并可以点「下载读取日志（.txt）」。日志列出读取的文件、没读的文件、跳过的 bin/obj 文件夹和读取错误，只有路径和大小，没有文件内容。
+读不出画面时，「① 读取」页会说明原因（发布目录、ASP.NET Core 等），并可以点「下载读取日志（.txt）」。日志列出读取的文件、没读的文件、跳过的 bin/obj 文件夹和读取错误，只有路径和大小，没有文件内容。日志还会列出找不到目标的链接，以及没有任何跳转的页面在哪些文件的第几行被提到（只有「路径:行号」），方便判断哪种写法还没识别。
 
 ## 准确性
 
@@ -33,7 +33,7 @@
 | VB.NET / C# WinForms | `Me.Text` / `this.Text`，`lblTitle.Text` | `FrmX.Show/ShowDialog`、创建后调用 `Show/ShowDialog`、`ShowForm(Of FrmX)` | `MainForm`、`StartupObject`、`Application.Run` |
 | VB6 | `.frm` 的 `Caption` | `frmX.Show` | `.vbp` 的 `Startup` |
 | ASP.NET WebForms | `Title=`、`<title>`、`Page.Title`、`lblTitle` | 代码和标记里的 `*.aspx`、URL 常量、用户控件、母版页菜单 | `loginUrl` / `defaultUrl` / `Default.aspx` |
-| 经典 ASP（`.asp`） | `<title>`；多数页面共用同一个 `<title>`（系统名）时改用 `<h1>`〜`<h3>` | `<a href>`、`<form action>`、`onclick` / `javascript:` 里的 `location.href`・`window.open`（包括 `<script>` 和 `<script src>` 引用的 `.js` 里的函数）、`Response.Write` 输出的链接、`Response.Redirect` / `Server.Transfer`（包括变量）。被 `<!-- #include -->` 的文件不算画面，里面的链接按公共菜单处理 | 应用根目录的 `default.asp` / `index.asp` / `login.asp`，否则 `*logon.asp` / `*login.asp` |
+| 经典 ASP（`.asp`） | `<title>`；多数页面共用同一个 `<title>`（系统名）时改用 `<h1>`〜`<h3>` | `<a href>`、`<form action>`、`onclick` 等事件 / `javascript:` 里的 `location.href`・`window.open`（包括 `<script>` 和 `<script src>` 引用的 `.js` 里的函数；用 `<!-- //-->` 包起来的旧式脚本；URL 先放进变量再打开的写法）、jQuery `$('#id').click` / `.on('click')`、只被一两个页面引用的 `.js` 里的页面 URL、`Response.Write` 输出的链接和按钮、链接到 `.asp` 的静态 `.html` 入口页、`Response.Redirect` / `Server.Transfer`（包括变量）。被 `<!-- #include -->` 的文件不算画面，里面的链接按公共菜单处理 | 应用根目录的 `default.asp` / `index.asp` / `login.asp`，否则 `*logon.asp` / `*login.asp` |
 | 模块 | `.sln` / `.vbproj` / `.csproj` / `.vbp` / Web 站点；经典 ASP 按应用文件夹分（有 `global.asa` 的文件夹，否则 `.asp` 所在的上一两层文件夹） | `ProjectReference`、对自家 DLL 的 `Reference` | |
 
 每条跳转都会写出**操作方式**（不出现函数名、控件名）：
