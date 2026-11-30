@@ -163,3 +163,33 @@ console.log('no-screen diagnosis checks passed');
   assert.ok(!d.orphans.join('\n').includes('BASE') && !d.pages.join('\n').includes('来客'), 'log keeps no identifiers or screen text');
   console.log('classic ASP pattern checks passed');
 }
+
+// Classic ASP: full URLs to the own server, helper .js linked through server code, function-only .asp
+{
+  const page = (path, body) => ({ path: 'S/cgi/app/' + path, text: `<html><head><title>${path}</title></head><body>${body}</body></html>` });
+  const files = [
+    page('kintai/a.asp', '<% Response.Write "<a href=""http://10.1.2.3/app/kintai/b.asp?d=1"">B</a>" %>'),
+    page('kintai/b.asp', '<p>b</p>'),
+    page('menu/w.asp', `<%
+      Response.Write "<script src=""" & gRoot & "common/Sub_Call.js""></script>"
+      Response.Write "<input type=button value=""担当"" onclick=""OpenSub('x')"">"
+    %>`),
+    page('menu/m.asp', '<script src="<%=gRoot%>common/Sub_Call.js"></script><button onclick="OpenSub()">選ぶ</button>'),
+    { path: 'S/cgi/app/common/Sub_Call.js', text: "function OpenSub(f) {\n  var u = gPath;\n  u += 'SubWin.asp';\n  var w = window.open(u, 'SubWin', 'width=1');\n}\n" },
+    page('common/SubWin.asp', '<table></table>'),
+    { path: 'S/cgi/lib/Func.asp', text: '<%\nFunction Fmt(x)\n  Fmt = x\nEnd Function\n%>\n' },
+    page('tool/meibo.asp', '<p>m</p>'),
+    page('tool/edit_meibo.asp', '<% Response.Write "<a href=""edit_meibo.asp?x=1"">self</a>" %>'),
+  ];
+  const r = core.analyze(files);
+  const key = (p) => 'asp:S/cgi/app/' + p;
+  const trig = (a, b) => (r.edges.find((e) => e.from === key(a) && e.to === key(b)) || {}).triggers;
+  assert.deepEqual(trig('kintai/a.asp', 'kintai/b.asp'), [{ type: 'link', label: 'B' }], 'http://host/path to this site');
+  assert.deepEqual(trig('menu/w.asp', 'common/SubWin.asp'), [{ type: 'button', label: '担当' }], 'Response.Write <script src> + onclick');
+  assert.deepEqual(trig('menu/m.asp', 'common/SubWin.asp'), [{ type: 'button', label: '選ぶ' }], '<script src="<%= base %>x.js">');
+  assert.ok(!r.screens.some((s) => s.file.endsWith('Func.asp')), 'function-only .asp is not a screen');
+  assert.equal(r.unresolved.length, 0);
+  const orphan = r.diag.orphans.find((o) => o.startsWith('S/cgi/app/tool/meibo.asp'));
+  assert.ok(orphan && orphan.includes('(file name not written anywhere)'), 'edit_meibo.asp does not count as meibo.asp');
+  console.log('classic ASP full-URL / helper js checks passed');
+}

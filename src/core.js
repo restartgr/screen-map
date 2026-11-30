@@ -620,7 +620,8 @@ const SMCore = (() => {
     // Paths written in pages. "/app/x.asp" is a virtual path: try each enclosing folder as the site root,
     // also without the first one or two segments (virtual directory names).
     function resolvePath(raw, fromPath) {
-      const u = norm(raw.split(/[?#]/)[0]);
+      // "http://10.0.0.1/app/x.asp", "//host/app/x.asp": the host is this site, keep the path
+      const u = norm(raw.split(/[?#]/)[0].replace(/^(?:[a-z][\w+.-]*:)?\/\/[^/\\]*/i, ''));
       if (!u) return null;
       if (!u.startsWith('/')) return byLower.get(join(dirname(fromPath), u).toLowerCase()) || null;
       const segs = u.slice(1).split('/');
@@ -653,10 +654,17 @@ const SMCore = (() => {
       walk(f);
       return [...seen];
     };
+    // A .asp holding only Function / Sub definitions (an unused copy of a shared include) is not a screen.
+    function isAspLibrary(f) {
+      if (ext(f.path) !== 'asp' || f.asp.markup.replace(/<!--[\s\S]*?-->/g, '').trim()) return false;
+      const PROC = /^[ \t]*(?:(?:Public|Private)\s+)?(Function|Sub)\s+\w+[\s\S]*?^[ \t]*End\s+\1\b/gim;
+      if (!PROC.test(f.asp.code)) return false;
+      return !/\bResponse\.|\bServer\.(?:Transfer|Execute)/i.test(f.asp.code.replace(PROC, ''));
+    }
     // Static .htm(l) pages of an ASP site (portal / menu pages) count when they link to .asp pages.
     const hasAsp = ofExt('asp').length > 0;
     const aspPages = [...ofExt('asp'), ...(hasAsp ? ofExt('htm', 'html').filter((f) => /\.asp\b/i.test(f.asp.markup)) : [])]
-      .filter((f) => !includedSet.has(f.path.toLowerCase()));
+      .filter((f) => !includedSet.has(f.path.toLowerCase()) && !isAspLibrary(f));
 
     // 1. Modules: .vbproj / .csproj / .vbp, plus ASP.NET "web site" folders (web.config without a project file)
     const modules = new Map(); // key -> module
@@ -1173,12 +1181,33 @@ const SMCore = (() => {
     // 5b'. Classic ASP: markup links and forms, onclick / javascript: through functions in <script> and
     // linked .js, Response.Write'd HTML, Response.Redirect / Server.Transfer. Included files are shared parts.
     const other = { type: 'other', label: '' };
+    // <script src> in the markup or written by Response.Write; a src starting with <%= base %> or a
+    // VBScript variable is found by its file name (unique, or the one nearest the page).
+    const jsFiles = ofExt('js');
+    const scriptMemo = new Map();
     function scriptFiles(f) {
+      if (scriptMemo.has(f.path)) return scriptMemo.get(f.path);
       const out = [];
-      for (const m of allMatches(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi, f.asp.markup)) {
-        const hit = resolvePath(m[1], f.path);
-        if (hit && ext(hit.path) === 'js') out.push(hit);
+      const written = f.asp.code.replace(/""/g, '"').replace(/"\s*&[^&]*&\s*"/g, '');
+      for (const src of [f.asp.markup, written]) for (const m of allMatches(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]*\.js)\b/gi, src)) {
+        const raw = m[1].replace(/\u0000/g, '');
+        let hit = m[1].includes('\u0000') ? null : resolvePath(raw, f.path);
+        if (!hit) {
+          const name = '/' + basename(raw).toLowerCase();
+          const tail = '/' + norm(raw).split('/').filter((x) => x && x !== '.' && x !== '..').join('/').toLowerCase();
+          let hits = jsFiles.filter((j) => ('/' + j.path.toLowerCase()).endsWith(tail));
+          if (!hits.length) hits = jsFiles.filter((j) => ('/' + j.path.toLowerCase()).endsWith(name));
+          if (hits.length > 1) {
+            // nearest: longest shared folder prefix with the page
+            const common = (p) => { const a = dirname(p).toLowerCase().split('/'), b = dirname(f.path).toLowerCase().split('/'); let n = 0; while (n < a.length && a[n] === b[n]) n++; return n; };
+            const best = Math.max(...hits.map((j) => common(j.path)));
+            hits = hits.filter((j) => common(j.path) === best);
+          }
+          hit = hits.length === 1 ? hits[0] : null;
+        }
+        if (hit && ext(hit.path) === 'js' && !out.includes(hit)) out.push(hit);
       }
+      scriptMemo.set(f.path, out);
       return out;
     }
     // .js files linked from only a page or two are that page's own script: every page URL in them counts.
@@ -1345,7 +1374,7 @@ const SMCore = (() => {
     }
     function fnUses(name, defFile) {
       const re = new RegExp('\\b' + name.replace(/\$/g, '\\$') + '\\b', 'gi');
-      let attr = 0, script = 0, bind = 0, pages = new Set();
+      let attr = 0, script = 0, bind = 0, server = 0, pages = new Set();
       for (const f of files) {
         if (!['asp', 'inc', 'htm', 'html', 'js'].includes(ext(f.path))) continue;
         for (const m of f.text.matchAll(re)) {
@@ -1357,10 +1386,10 @@ const SMCore = (() => {
           else if (pl.js) {
             const back = f.text.slice(Math.max(0, m.index - 200), m.index);
             if (/(?:click|on|bind|delegate|addEventListener)\s*\([^;]*$/i.test(back)) bind++; else script++;
-          }
+          } else if (/^server/.test(pl.where) && !/comment/.test(pl.where)) { server++; pages.add(f.path); }
         }
       }
-      return `used: on*/href attr ${attr} (pages ${pages.size}), event binding ${bind}, other script ${script}`;
+      return `used: on*/href attr ${attr} (pages ${pages.size}), event binding ${bind}, other script ${script}, server code ${server}`;
     }
     const lineNo = (text, i) => { let n = 1; for (let k = text.indexOf('\n'); k >= 0 && k < i; k = text.indexOf('\n', k + 1)) n++; return n; };
 
@@ -1400,7 +1429,8 @@ const SMCore = (() => {
               if (g.path === s.file || n >= 12) continue;
               const low = g.text.toLowerCase();
               for (let i = low.indexOf(needle); i >= 0 && n < 12; i = low.indexOf(needle, i + needle.length)) {
-                if (needle === st && (low.startsWith(name, i) || !/["'`/\\]/.test(low[i - 1] || '') || !/["'`]/.test(low[i + st.length] || ''))) continue; // stem only as a whole string
+                if (/[\w-]/.test(low[i - 1] || '')) continue; // "edit_meibo.asp" is not "meibo.asp"
+                if (needle === st && (low.startsWith(name, i) ||!/["'`/\\]/.test(low[i - 1] || '') || !/["'`]/.test(low[i + st.length] || ''))) continue; // stem only as a whole string
                 const pl = placeOf(g, i);
                 const ls = g.text.lastIndexOf('\n', i) + 1, le = g.text.indexOf('\n', i);
                 let extra = '';
