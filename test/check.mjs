@@ -75,3 +75,40 @@ assert.deepEqual(core.whyNoScreens({}).reasons, []);
 assert.equal(core.extOf('wwwroot/MyCoreApp/MyCoreApp.DLL'), '.dll');
 assert.equal(core.extOf('wwwroot/LICENSE'), '');
 console.log('no-screen diagnosis checks passed');
+
+// Classic ASP fixture: modelled on a real wwwroot/cgi-bin64 layout (content written for this repo).
+{
+  const { readdirSync, readFileSync, statSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const root = new URL('./fixtures/ClassicAsp/', import.meta.url).pathname;
+  const files = [];
+  (function walk(dir, rel) {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p, rel + name + '/');
+      else if (core.isWanted(rel + name)) files.push({ path: 'ClassicAsp/' + rel + name, text: core.decode(new Uint8Array(readFileSync(p))).text });
+    }
+  })(root, '');
+  const r = core.analyze(files);
+  const byFile = (end) => r.screens.find((s) => s.file.endsWith(end));
+  const edge = (a, b) => r.edges.find((e) => e.from === byFile(a).key && e.to === byFile(b).key);
+  assert.deepEqual(r.modules.map((m) => [m.name, m.kind]), [['ampd', 'asp'], ['prosui', 'asp'], ['smark', 'asp']], 'one module per ASP app; empty web.config folder dropped');
+  assert.equal(r.screens.length, 14, 'included files are not screens');
+  assert.ok(!byFile('subsub.asp') && !byFile('CommonFunc.asp'));
+  assert.equal(byFile('shin_yoyaku_all.asp').name, '会議室予約 一覧', 'Shift_JIS title');
+  assert.equal(byFile('wf_menu.asp').name, '申請メニュー', 'system-name <title> falls back to the heading');
+  assert.ok(byFile('amrd_logon.asp').entry && byFile('global/prosui/asp/logon.asp').entry);
+  assert.deepEqual(edge('amrd_logon.asp', 'workflow/wf_main.asp').triggers, [{ type: 'other', label: '' }], 'Response.Redirect');
+  assert.deepEqual(edge('workflow/wf_main.asp', 'wf_inbox.asp').triggers, [{ type: 'link', label: '受信箱' }]);
+  assert.deepEqual(edge('workflow/wf_main.asp', 'wf_menu.asp').triggers, [{ type: 'button', label: '新規申請' }], 'onclick -> function -> location.href');
+  assert.deepEqual(edge('workflow/wf_main.asp', 'SetMemberSubWin.asp').triggers, [{ type: 'button', label: '担当者を選ぶ' }], 'onclick -> function in linked .js -> window.open');
+  assert.deepEqual(edge('workflow/wf_main.asp', 'chumonsho_top.asp').triggers, [{ type: 'link', label: '注文書を作る' }], 'href="javascript:..." -> form.action');
+  assert.deepEqual(edge('wf_inbox.asp', 'workflow/wf_main.asp').triggers, [{ type: 'link', label: 'メインへ戻る' }], 'Response.Write link');
+  assert.deepEqual(edge('wf_inbox.asp', 'chumonsho/chumonsho.asp').triggers, [{ type: 'button', label: '注文書を開く' }], 'form action + submit label');
+  assert.ok(edge('chumonsho/chumonsho.asp', 'chumonsho_top.asp'), 'Response.Redirect through a variable');
+  assert.ok(edge('smark_main.asp', 'global/prosui/asp/wf_main.asp'), 'virtual path across apps');
+  assert.ok(!r.screens.some((s) => /old_main/.test(s.file)) && r.unresolved.length === 0, 'commented-out links ignored');
+  const header = r.masters.find((m) => m.name === 'subsub.asp');
+  assert.ok(header && header.users.length === 5 && header.targets.includes(byFile('amrd_logon.asp').key), 'included header = shared menu');
+  console.log('classic ASP checks passed');
+}
