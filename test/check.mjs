@@ -61,3 +61,17 @@ assert.equal((demoMd.match(/^- S\d+ [^→\n]+$/gm) || []).length, 10, 'AI input 
 assert.equal((demoMd.match(/^- S\d+ → S\d+$/gm) || []).length, 13, 'AI input lists direct page pairs only');
 assert.doesNotMatch(demoMd, /按钮「|链接「|Site\.master|```text/);
 console.log('screen-map regression checks passed');
+
+// A deployed IIS folder (only web.config + build output) gives no screens; explain why.
+const deployed = core.analyze([
+  { path: 'wwwroot/cgi-bin/web.config', text: '<configuration/>' },
+  { path: 'wwwroot/MyCoreApp/web.config', text: '<configuration><system.webServer><aspNetCore processPath="dotnet"/></system.webServer></configuration>' },
+]);
+assert.equal(deployed.screens.length, 0);
+const why = core.whyNoScreens({ '.dll': 40, '.json': 3, '.cshtml': 2, '.css': 5 });
+assert.deepEqual(why.reasons, ['razor', 'compiled']);
+assert.deepEqual(why.top[0], ['.dll', 40]);
+assert.deepEqual(core.whyNoScreens({}).reasons, []);
+assert.equal(core.extOf('wwwroot/MyCoreApp/MyCoreApp.DLL'), '.dll');
+assert.equal(core.extOf('wwwroot/LICENSE'), '');
+console.log('no-screen diagnosis checks passed');

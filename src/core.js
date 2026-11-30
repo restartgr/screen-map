@@ -13,6 +13,20 @@ const SMCore = (() => {
     return WANTED_EXT.test(path) && !SKIP_DIRS.test(path);
   }
 
+  // Why a folder gave no screens, from the extensions of the files we ignored ({".dll": 12, ...}).
+  // Codes: 'razor' = ASP.NET Core / MVC views, 'compiled' = published build output without source,
+  // 'otherWeb' = classic ASP / PHP / JSP / plain HTML. Also returns the most common ignored extensions.
+  function whyNoScreens(ignored = {}) {
+    const n = (...exts) => exts.reduce((sum, e) => sum + (ignored[e] || 0), 0);
+    const reasons = [];
+    if (n('.cshtml', '.vbhtml', '.razor')) reasons.push('razor');
+    if (n('.dll', '.exe', '.pdb')) reasons.push('compiled');
+    if (n('.asp', '.php', '.jsp', '.html', '.htm', '.pl', '.cgi')) reasons.push('otherWeb');
+    const top = Object.entries(ignored).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    return { reasons, top };
+  }
+  const extOf = (path) => (/\.[^./]+$/.exec(path)?.[0] || '').toLowerCase();
+
   // Decode bytes: BOM first, then strict UTF-8, otherwise Shift_JIS (old Japanese systems).
   function decode(bytes) {
     if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return { text: new TextDecoder('utf-8').decode(bytes.subarray(3)), enc: 'utf-8' };
@@ -811,7 +825,7 @@ const SMCore = (() => {
     };
   }
 
-  return { isWanted, decode, analyze, _internal: { stripVB, stripCS, formRefs, aspxTokens, join } };
+  return { isWanted, whyNoScreens, extOf, decode, analyze, _internal: { stripVB, stripCS, formRefs, aspxTokens, join } };
 })();
 
 if (typeof module !== 'undefined') module.exports = SMCore;
