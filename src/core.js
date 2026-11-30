@@ -617,6 +617,9 @@ const SMCore = (() => {
     const ofExt = (...es) => files.filter((f) => es.includes(ext(f.path)));
     for (const f of ofExt('asp', 'inc', 'asa', 'htm', 'html')) { f.asp = splitAsp(f.text); f.code = f.asp.markup; }
 
+    // What the load log needs beyond the result: references that point nowhere, guesses, dropped calls.
+    const note = { badRefs: [], guessed: [], ajaxDropped: [], unresolvedFrom: new Map() };
+    const noteOnce = (list, item, key) => { if (list.length < 400 && !list.some((x) => key(x) === key(item))) list.push(item); };
     // Paths written in pages. "/app/x.asp" is a virtual path: try each enclosing folder as the site root,
     // also without the first one or two segments (virtual directory names).
     function resolvePath(raw, fromPath) {
@@ -645,6 +648,7 @@ const SMCore = (() => {
       for (const m of allMatches(INCLUDE_RE, f.text)) {
         const hit = resolvePath(m[1], f.path);
         if (hit && hit !== f) { list.push(hit); includedSet.add(hit.path.toLowerCase()); }
+        else if (!hit) note.badRefs.push({ from: f.path, raw: m[1], kind: '#include', at: m.index });
       }
       aspIncludes.set(f.path, list);
     }
@@ -1036,9 +1040,15 @@ const SMCore = (() => {
         const hits = aspScreens.filter((s) => ('/' + s.file.toLowerCase()).endsWith('/' + tail));
         const near = hits.filter((s) => s.module === moduleOf(fromPath));
         t = hits.length === 1 ? hits[0] : near.length === 1 ? near[0] : null;
-        if (t) via.tail = (via.tail || 0) + 1;
+        if (t) {
+          via.tail = (via.tail || 0) + 1;
+          noteOnce(note.guessed, { from: fromPath, raw, to: t.file, kind: 'page by path tail' }, (x) => x.from + '|' + x.raw);
+        }
       }
-      if (t && ajax && !writesHtml(t)) return { skip: true };
+      if (t && ajax && !writesHtml(t)) {
+        noteOnce(note.ajaxDropped, { from: fromPath, raw, to: t.file }, (x) => x.from + '|' + x.to);
+        return { skip: true };
+      }
       return t ? { t, ajax } : { skip: ajax };
     }
     const via = {}; // how many links needed a fallback, for the load log
@@ -1174,7 +1184,7 @@ const SMCore = (() => {
       for (const l of linksOf(s.file)) {
         const t = resolveAny(l.raw, l.from);
         if (t) addEdge(s.key, t.key, [l.trig]);
-        else unresolved.set(l.raw, (unresolved.get(l.raw) || 0) + 1);
+        else aspUnresolved(l.raw, l.from);
       }
     }
 
@@ -1204,6 +1214,8 @@ const SMCore = (() => {
             hits = hits.filter((j) => common(j.path) === best);
           }
           hit = hits.length === 1 ? hits[0] : null;
+          if (hit) noteOnce(note.guessed, { from: f.path, raw, to: hit.path, kind: 'script by file name' }, (x) => x.from + '|' + x.raw);
+          else note.badRefs.push({ from: f.path, raw, kind: hits.length ? `<script src> (${hits.length} files match)` : '<script src>', at: -1 });
         }
         if (hit && ext(hit.path) === 'js' && !out.includes(hit)) out.push(hit);
       }
@@ -1244,14 +1256,18 @@ const SMCore = (() => {
       }
       return funcs;
     }
-    const aspUnresolved = (raw) => unresolved.set(raw, (unresolved.get(raw) || 0) + 1);
+    function aspUnresolved(raw, from) {
+      unresolved.set(raw, (unresolved.get(raw) || 0) + 1);
+      if (!note.unresolvedFrom.has(raw)) note.unresolvedFrom.set(raw, new Set());
+      note.unresolvedFrom.get(raw).add(from);
+    }
     for (const s of aspScreens) {
       const f = byLower.get(s.file.toLowerCase());
       const incs = includeClosure(f);
       for (const l of aspOwnLinks(f, funcsFor(f, [f, ...incs]))) {
         const r = resolveLink(l.raw, l.from);
         if (r.t) addEdge(s.key, r.t.key, [l.trig]);
-        else if (!r.skip) aspUnresolved(l.raw);
+        else if (!r.skip) aspUnresolved(l.raw, l.from);
       }
       s.includes = incs.map((i) => i.path);
     }
@@ -1375,6 +1391,8 @@ const SMCore = (() => {
     function fnUses(name, defFile) {
       const re = new RegExp('\\b' + name.replace(/\$/g, '\\$') + '\\b', 'gi');
       let attr = 0, script = 0, bind = 0, server = 0, pages = new Set();
+      const at = [];
+      const seen = (f, i, pl) => { if (at.length < 3) at.push(`${f.path}:${lineNo(f.text, i)} ${pl.where}`); };
       for (const f of files) {
         if (!['asp', 'inc', 'htm', 'html', 'js'].includes(ext(f.path))) continue;
         for (const m of f.text.matchAll(re)) {
@@ -1382,18 +1400,75 @@ const SMCore = (() => {
           if (f === defFile && /\bfunction\s*$|[:=]\s*$/.test(f.text.slice(Math.max(0, m.index - 12), m.index) + '') ) continue;
           const after = f.text.slice(m.index + name.length, m.index + name.length + 3);
           if (/^\s*[:=](?!=)/.test(after) || /function\s+$/.test(f.text.slice(Math.max(0, m.index - 10), m.index))) continue; // definition
-          if (/^<\w+ on\w+=>$/.test(pl.where) || /^<a href=>$/.test(pl.where)) { attr++; pages.add(f.path); }
+          if (/^<\w+ on\w+=>$/.test(pl.where) || /^<a href=>$/.test(pl.where)) { attr++; pages.add(f.path); seen(f, m.index, pl); }
           else if (pl.js) {
             const back = f.text.slice(Math.max(0, m.index - 200), m.index);
             if (/(?:click|on|bind|delegate|addEventListener)\s*\([^;]*$/i.test(back)) bind++; else script++;
-          } else if (/^server/.test(pl.where) && !/comment/.test(pl.where)) { server++; pages.add(f.path); }
+            if (!/comment/.test(pl.where)) seen(f, m.index, pl);
+          } else if (/^server/.test(pl.where) && !/comment/.test(pl.where)) { server++; pages.add(f.path); seen(f, m.index, pl); }
         }
       }
-      return `used: on*/href attr ${attr} (pages ${pages.size}), event binding ${bind}, other script ${script}, server code ${server}`;
+      return `used: on*/href attr ${attr} (pages ${pages.size}), event binding ${bind}, other script ${script}, server code ${server}` +
+        (at.length ? `; at ${at.join(', ')}` : '');
     }
     const lineNo = (text, i) => { let n = 1; for (let k = text.indexOf('\n'); k >= 0 && k < i; k = text.indexOf('\n', k + 1)) n++; return n; };
 
+    // Navigation whose line names no page: the URL is built at run time (variable, DB value, concatenation).
+    // These are where transitions can be missed, so the log lists each with the shape of its line.
+    const NAV_DIAG = /\bwindow\.open\s*\(|(?<![.\w])open\s*\(|\bshow(?:Modal|Modeless)Dialog\s*\(|\blocation\.(?:replace|assign)\s*\(|\blocation(?:\.href)?\s*=(?!=)|\.navigate\s*\(|\.action\s*=(?!=)|\bResponse\.Redirect\b|\bServer\.(?:Transfer|Execute)\b|<(?:form|i?frame)\b[^>]*?\b(?:action|src)\s*=|http-equiv\s*=\s*["']?refresh/gi;
+    const navKind = (s) => {
+      const l = s.toLowerCase();
+      if (l.includes('redirect')) return 'Response.Redirect';
+      if (l.includes('server.')) return 'Server.Transfer/Execute';
+      if (l.includes('dialog')) return 'showModalDialog';
+      if (l.includes('open')) return 'window.open';
+      if (l.includes('location')) return 'location';
+      if (l.includes('navigate')) return 'navigate';
+      if (l.includes('refresh')) return 'meta refresh';
+      if (l.startsWith('<form')) return '<form action>';
+      if (l.startsWith('<')) return '<frame src>';
+      return '.action =';
+    };
+    function dynamicNav() {
+      const lines = [], kinds = {}, perFile = new Map();
+      const fnMemo = new Map();
+      for (const g of files) {
+        if (!['asp', 'inc', 'htm', 'html', 'js'].includes(ext(g.path))) continue;
+        let n = 0;
+        for (const m of g.text.matchAll(NAV_DIAG)) {
+          const ls = g.text.lastIndexOf('\n', m.index) + 1, le = g.text.indexOf('\n', m.index);
+          const line = g.text.slice(ls, le < 0 ? undefined : le);
+          if (/\.aspx?\b/i.test(line)) continue; // a page name is on the line: the parser reads it
+          const pl = placeOf(g, m.index);
+          if (/comment/i.test(pl.where)) continue;
+          const kind = navKind(m[0]);
+          kinds[kind] = (kinds[kind] || 0) + 1;
+          perFile.set(g.path, (perFile.get(g.path) || 0) + 1);
+          let extra = '';
+          if (pl.js) {
+            const fn = enclosingFn(g.text, m.index, pl.from || 0);
+            if (fn) {
+              if (!fnMemo.has(g.path)) fnMemo.set(g.path, jsFunctions(g.text));
+              const body = fnMemo.get(g.path).get(fn.toLowerCase()) || '';
+              extra = /\.aspx?\b/i.test(body) ? '  [a page name is elsewhere in the function]' : '  [no page name in the function]';
+            } else extra = '  [top level of script]';
+          }
+          if (n++ < 10 && lines.length < 400) lines.push(`${g.path}:${lineNo(g.text, m.index)}  ${kind}  ${pl.where}${extra}\r\n        ${shape(line, '')}`);
+        }
+      }
+      return { lines, kinds, perFile };
+    }
+    function where(from, raw) {
+      const g = byLower.get(from.toLowerCase());
+      const needle = raw.replace(/^ajax:/, '').split(/[?#]/)[0].toLowerCase();
+      const i = g ? g.text.toLowerCase().indexOf(needle) : -1;
+      if (i < 0) return `    ${from}  (written in an included file or built from parts)`;
+      const ls = g.text.lastIndexOf('\n', i) + 1, le = g.text.indexOf('\n', i);
+      return `    ${from}:${lineNo(g.text, i)}  ${placeOf(g, i).where}\r\n        ${shape(g.text.slice(ls, le < 0 ? undefined : le), basename(needle))}`;
+    }
+
     function diagnostics() {
+      const dyn = dynamicNav();
       const inn = new Map(), outn = new Map(), viaMenu = new Map();
       for (const e of edges.values()) { outn.set(e.from, (outn.get(e.from) || 0) + 1); inn.set(e.to, (inn.get(e.to) || 0) + 1); }
       for (const m of masters) for (const k of m.targets) viaMenu.set(k, (viaMenu.get(k) || 0) + 1);
@@ -1403,6 +1478,7 @@ const SMCore = (() => {
         const f = byLower.get(s.file.toLowerCase());
         const bits = [`in ${inn.get(s.key) || 0}`, `menu ${viaMenu.get(s.key) || 0}`, `out ${outn.get(s.key) || 0}`];
         if (s.entry) bits.push('ENTRY');
+        if (dyn.perFile.get(s.file)) bits.push(`run-time nav ${dyn.perFile.get(s.file)}`);
         if (f && f.asp) {
           const mk = f.asp.markup;
           const scripts = inlineScripts(mk);
@@ -1420,7 +1496,7 @@ const SMCore = (() => {
           if (/\.dialog\s*\(|\.modal\s*\(|Swal\.fire/i.test(mk + js.map((j) => j.code).join('\n'))) bits.push('dialog/modal');
         }
         pages.push(`${s.file}  ${bits.join(' | ')}`);
-        if (!s.entry && !inn.get(s.key) && !viaMenu.get(s.key) && orphans.length < 80) {
+        if (!s.entry && !inn.get(s.key) && !viaMenu.get(s.key) && orphans.length < 200) {
           const name = basename(s.file).toLowerCase(), st = stem(s.file).toLowerCase();
           const lines = [s.file];
           let n = 0;
@@ -1452,7 +1528,22 @@ const SMCore = (() => {
       const kind = new Map([...screens.values()].map((s) => [s.key, s.file]));
       for (const e of edges.values()) edgeLines.push(`${kind.get(e.from)} -> ${kind.get(e.to)}  [${e.triggers.map((t) => t.type).join(',')}]`);
       for (const m of masters) edgeLines.push(`(shared ${m.key}, used by ${m.users.length}) -> ${m.targets.map((k) => kind.get(k)).join(', ')}`);
-      return { pages, orphans, edges: edgeLines, fallback: { ...via } };
+      const unresolvedAt = [...note.unresolvedFrom].map(([raw, froms]) =>
+        [raw, ...[...froms].slice(0, 5).map((fr) => where(fr, raw)), ...(froms.size > 5 ? [`    ... ${froms.size - 5} more pages`] : [])].join('\r\n'));
+      const refLine = (r) => {
+        const g = byLower.get(r.from.toLowerCase());
+        const i = g ? (r.at >= 0 ? r.at : g.text.toLowerCase().indexOf(basename(r.raw).toLowerCase())) : -1;
+        return `${r.from}${i >= 0 ? ':' + lineNo(g.text, i) : ''}  ${r.kind}  -> ${basename(norm(r.raw.replace(/\u0000/g, '')))}`;
+      };
+      return {
+        pages, orphans, edges: edgeLines, fallback: { ...via },
+        unresolvedAt,
+        runtimeNav: dyn.lines,
+        runtimeNavKinds: dyn.kinds,
+        badRefs: note.badRefs.slice(0, 400).map(refLine),
+        guessed: note.guessed.map((g) => `${g.from}  -> ${g.to}  (${g.kind}, written as ${basename(norm(g.raw))})`),
+        ajaxDropped: note.ajaxDropped.map((a) => `${a.from}  -> ${a.to}`),
+      };
     }
 
     // 6. Module kinds and dependencies
