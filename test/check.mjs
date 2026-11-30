@@ -193,3 +193,29 @@ console.log('no-screen diagnosis checks passed');
   assert.ok(orphan && orphan.includes('(file name not written anywhere)'), 'edit_meibo.asp does not count as meibo.asp');
   console.log('classic ASP full-URL / helper js checks passed');
 }
+
+// Load log: run-time navigation, unresolved locations, references to missing files, guesses
+{
+  const page = (path, body) => ({ path: 'L/app/' + path, text: `<html><head><title>t</title></head><body>${body}</body></html>` });
+  const files = [
+    page('a.asp', `<script src="missing_Call.js"></script><!--#include file="nope.inc"-->
+<script>function go(u) { window.open(u, 'w'); }
+function goB() {
+  var x = BASE + "b.asp";
+  location.href = x;
+}</script>
+<% Response.Redirect strNext %>
+<a href="gone.asp">x</a>`),
+    page('x/b.asp', '<p>b</p>'),
+  ];
+  const r = core.analyze(files);
+  const d = r.diag;
+  assert.ok(d.runtimeNav.some((l) => /a\.asp:2 {2}window\.open .*\[no page name in the function\]/.test(l)), 'window.open with a variable');
+  assert.ok(d.runtimeNav.some((l) => /location .*\[a page name is elsewhere in the function\]/.test(l)), 'URL set on another line');
+  assert.ok(d.runtimeNav.some((l) => /Response\.Redirect/.test(l)) && d.runtimeNavKinds['Response.Redirect'] === 1);
+  assert.ok(d.unresolvedAt.some((l) => l.startsWith('gone.asp') && /L\/app\/a\.asp:8/.test(l)), 'unresolved link with its line');
+  assert.ok(d.badRefs.some((l) => /#include {2}-> nope\.inc/.test(l)) && d.badRefs.some((l) => /<script src> {2}-> missing_Call\.js/.test(l)));
+  assert.ok(d.guessed.some((l) => /a\.asp {2}-> L\/app\/x\/b\.asp/.test(l)), 'tail guess listed');
+  assert.ok(!JSON.stringify(d).includes('strNext') && !JSON.stringify(d).includes('BASE'), 'no identifiers in the log');
+  console.log('load log diagnostics checks passed');
+}
