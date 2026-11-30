@@ -117,3 +117,49 @@ console.log('no-screen diagnosis checks passed');
   assert.ok(header && header.users.length === 7 && header.targets.includes(byFile('amrd_logon.asp').key), 'included header = shared menu');
   console.log('classic ASP checks passed');
 }
+
+// Classic ASP: more ways of linking, each seen in in-house systems
+{
+  const page = (path, body, title = path) => ({ path: 'W/app/' + path, text: `<html><head><title>${title}</title>${body}` });
+  const files = [
+    page('menu.asp', `<script>
+      const openCal = (f) => { const u = \`cal/calendar.asp?f=\${f}\`; window.open(u, 'c'); };
+      const showRoom = function () { $('#dlg').load('room_pop.asp'); };
+      $('#list').on('click', () => { $.getJSON('api/rooms_json.asp'); });
+      </script></head><body>
+      <input type="button" name="btnCal" value="日付" onclick="openCal('d1')">
+      <button id="room" onclick="showRoom()">会議室</button>
+      <button id="list">一覧更新</button>
+      <select onchange="location.href=this.value"><option value="visit_all.asp">来客一覧</option></select>
+      <a href="<%= strUrl %>">新規予約</a>
+      <% strUrl = "yoyaku_new.asp?mode=1" %>
+      </body></html>`),
+    page('vb.asp', `<script language="VBScript">
+      Sub btnGo_onclick
+        window.navigate "visit_all.asp"
+      End Sub
+      </script></head><body><input type="button" id="btnGo" value="来客へ"></body></html>`),
+    page('base.asp', `<script>var BASE = "/cgi-bin64/";
+      function goVisit() { location.href = BASE + "app/visit_all.asp"; }</script></head><body><a href="javascript:goVisit()">来客</a></body></html>`),
+    page('cal/calendar.asp', '</head><body><table></table></body></html>'),
+    page('room_pop.asp', '</head><body><div>pop</div></body></html>'),
+    { path: 'W/app/api/rooms_json.asp', text: '<% Response.ContentType = "application/json" : Response.Write "[]" %>' },
+    page('visit_all.asp', '</head><body></body></html>'),
+    page('yoyaku_new.asp', '</head><body></body></html>'),
+  ];
+  const r = core.analyze(files);
+  const key = (p) => 'asp:W/app/' + p;
+  const trig = (a, b) => (r.edges.find((e) => e.from === key(a) && e.to === key(b)) || {}).triggers;
+  assert.deepEqual(trig('menu.asp', 'cal/calendar.asp'), [{ type: 'button', label: '日付' }], 'arrow function, template string');
+  assert.deepEqual(trig('menu.asp', 'room_pop.asp'), [{ type: 'button', label: '会議室' }], '$.load of an HTML page = pop-up');
+  assert.equal(trig('menu.asp', 'api/rooms_json.asp'), undefined, 'JSON endpoint is not a screen transition');
+  assert.ok(!r.unresolved.some((u) => /rooms_json/.test(u.raw)));
+  assert.deepEqual(trig('menu.asp', 'visit_all.asp'), [{ type: 'menu', label: '来客一覧' }], '<select> option');
+  assert.deepEqual(trig('menu.asp', 'yoyaku_new.asp'), [{ type: 'link', label: '新規予約' }], '<%= variable %>');
+  assert.deepEqual(trig('vb.asp', 'visit_all.asp'), [{ type: 'button', label: '来客へ' }], 'client VBScript Sub id_onclick');
+  assert.deepEqual(trig('base.asp', 'visit_all.asp'), [{ type: 'link', label: '来客' }], 'base path variable resolved by the unique path tail');
+  const d = r.diag;
+  assert.ok(d.pages.length === r.screens.length && d.edges.length >= r.edges.length);
+  assert.ok(!d.orphans.join('\n').includes('BASE') && !d.pages.join('\n').includes('来客'), 'log keeps no identifiers or screen text');
+  console.log('classic ASP pattern checks passed');
+}

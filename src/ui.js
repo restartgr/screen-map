@@ -261,9 +261,9 @@ const SMUI = (() => {
       renderLogButton();
       return;
     }
-    const { isolated = [], ...found } = r;
+    const { diag = null, ...found } = r;
     S = { rootName: root, ...found, loadInfo: { files: files.length, sjis: meta.sjis || 0, skipped: meta.skipped || 0, ignored: meta.ignored || {}, at: new Date().toISOString() } };
-    if (loadLog) loadLog.result = { modules: S.modules, screens: S.screens.length, edges: S.edges.length, unresolved: S.unresolved?.length || 0, unresolvedList: S.unresolved || [], isolated };
+    if (loadLog) loadLog.result = { modules: S.modules, screens: S.screens.length, edges: S.edges.length, unresolved: S.unresolved?.length || 0, unresolvedList: S.unresolved || [], diag };
     dirty = true;
     ui.linkMod = ''; ui.linkQ = '';
     selected = S.screens.find((s) => s.include && s.entry)?.key || S.screens.find((s) => s.include)?.key || null;
@@ -316,7 +316,7 @@ const SMUI = (() => {
       'screen-map load log',
       `time      : ${L.started.toISOString()}`,
       `browser   : ${navigator.userAgent}`,
-      `page      : ${decodeURIComponent(location.pathname)}`,
+      `page      : ${decodeURIComponent(location.pathname).slice(0, 200)}`,
       `method    : ${L.method}`,
       `folder    : ${L.root}`,
       `dirs      : ${L.dirs || '-'}`,
@@ -328,7 +328,15 @@ const SMUI = (() => {
       res ? `result    : modules ${res.modules.length}, screens ${res.screens}, edges ${res.edges}, unresolved ${res.unresolved}` : 'result    : (analyze failed)',
       ...(res ? sec('modules', res.modules.map((m) => `${m.id || ''} ${m.name}  [${m.kind || '-'} / ${m.lang || '-'}]  ${m.path}`)) : []),
       ...(res ? sec('unresolved links (target page not found)', (res.unresolvedList || []).map((u) => `${u.raw}  ×${u.count}`)) : []),
-      ...(res ? sec('pages with no transition (where the file name is written: path:line)', (res.isolated || []).map((p) => `${p.file}\r\n    ${p.mentions.length ? p.mentions.join('\r\n    ') : '(not mentioned anywhere)'}`)) : []),
+      ...(res && res.diag ? [
+        '', '== how to read the sections below ==',
+        'No code or screen text is written here: identifiers are shown as x, strings as "…",',
+        'Japanese text and numbers are removed. Only the page file name being looked for is kept.',
+        `fallback  : ${JSON.stringify(res.diag.fallback)}`,
+        ...sec('pages nobody links to (not entry): where the file name is written, place kind, line shape', res.diag.orphans.map((x) => x.replace(/\n/g, '\r\n'))),
+        ...sec('web pages (in / via shared menu / out, and what the page contains)', res.diag.pages),
+        ...sec('transitions found (from -> to [operation])', res.diag.edges),
+      ] : []),
       ...sec('errors', L.errors),
       ...sec('read files', L.read.sort()),
       ...sec('too big (> 5 MB)', L.tooBig),

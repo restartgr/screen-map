@@ -233,7 +233,32 @@ const SMCore = (() => {
 
   // HTML comments are dropped, but not inside <script>: old pages hide their whole script in
   // "<!-- ... //-->", which would otherwise delete every function. Script comments are stripped instead.
-  const stripScript = (js) => stripCS(js.replace(/^[ \t]*<!--.*$/gm, '').replace(/-->/g, ''));
+  const stripScript = (js) => stripJS(js.replace(/^[ \t]*<!--.*$/gm, '').replace(/-->/g, ''));
+  // JavaScript: like stripCS, plus `template strings` (multi-line, may hold "//").
+  function stripJS(text) {
+    let out = '';
+    let i = 0;
+    while (i < text.length) {
+      const c = text[i];
+      const n = text[i + 1];
+      if (c === '/' && n === '/') {
+        while (i < text.length && text[i] !== '\n') i++;
+      } else if (c === '/' && n === '*') {
+        i = text.indexOf('*/', i + 2);
+        if (i < 0) break;
+        i += 2;
+      } else if (c === '"' || c === "'" || c === '`') {
+        const start = i++;
+        while (i < text.length && text[i] !== c && (c === '`' || text[i] !== '\n')) i += text[i] === '\\' ? 2 : 1;
+        i++;
+        out += text.slice(start, i);
+      } else {
+        out += c;
+        i++;
+      }
+    }
+    return out;
+  }
   const stripMarkup = (text) => text.replace(/<%--[\s\S]*?--%>/g, '')
     .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)|<!--[\s\S]*?-->/gi, (all, open, body, close) => (open ? open + stripScript(body) + close : ''));
 
@@ -242,7 +267,7 @@ const SMCore = (() => {
     if (e === 'cs') return stripCS(text);
     if (['vb', 'frm', 'bas', 'cls', 'ctl'].includes(e)) return stripVB(text);
     if (['aspx', 'ascx', 'master'].includes(e)) return stripMarkup(text);
-    if (e === 'js') return stripCS(text);
+    if (e === 'js') return stripJS(text);
     return text;
   }
 
@@ -426,7 +451,10 @@ const SMCore = (() => {
     else if (tn === 'asp:button' || tn === 'asp:imagebutton' || tn === 'button' || (tn === 'input' && /button|submit|image/.test(inputType))) type = 'button';
     else if (tn === 'asp:menuitem' || tn === 'asp:treenode' || tn === 'sitemapnode') type = 'menu';
     else if (tn === 'form') type = 'button'; // <form action="x.asp"> is sent by its submit button
-    let label = tn === 'form' ? '' : attr(m[2], 'Text') || attr(m[2], 'value') || attr(m[2], 'title') || attr(m[2], 'alt') || '';
+    else if (tn === 'area') type = 'link'; // image map
+    else if (tn === 'option') type = 'menu'; // <select onchange="location.href=this.value"><option value="x.asp">
+    else if (tn === 'frame' || tn === 'iframe' || tn === 'meta' || tn === 'body' || tn === 'frameset') type = 'load';
+    let label = tn === 'form' ? '' : attr(m[2], 'Text') || (tn === 'option' ? '' : attr(m[2], 'value')) || attr(m[2], 'title') || attr(m[2], 'alt') || '';
     if (!label && !m[2].trim().endsWith('/')) {
       const end = lowerOf(text).indexOf('</' + tn, m.index + m[0].length);
       if (end > 0 && (end - m.index < 600 || tn === 'form')) {
@@ -458,18 +486,33 @@ const SMCore = (() => {
   // ---- classic ASP ----
   // Split a page into the HTML the browser receives and the server-side VBScript.
   // <%= expr %> becomes \u0000 so href="x.asp?id=<%=id%>" stays one attribute and labels lose it.
+  // <%= url %> / Response.Write "<a href='" & url & "'>": when url is a VBScript variable set to a page
+  // path in the same file (url = "raikyaku_all.asp?d=" & d), the path is put in its place.
   function splitAsp(text) {
     let markup = '', code = '', last = 0;
+    const exprs = [];
     for (const m of text.matchAll(/<%([\s\S]*?)%>/g)) {
       markup += text.slice(last, m.index);
       const body = m[1];
-      if (body.startsWith('=')) markup += '\u0000';
+      if (body.startsWith('=')) { markup += '\u0000'; exprs.push(body.slice(1)); }
       else if (!body.startsWith('@')) { code += '\n' + body; markup += ' '; }
       last = m.index + m[0].length;
     }
     markup += text.slice(last);
     markup = markup.replace(/<script\b[^>]*\brunat\s*=\s*["']?server["']?[^>]*>([\s\S]*?)<\/script>/gi, (all, body) => { code += '\n' + body; return ' '; });
-    return { markup: stripMarkup(markup), code: stripVB(code) };
+    code = stripVB(code);
+    const vars = new Map(); // lower name -> page path
+    for (const m of code.matchAll(/\b(\w+)\s*=\s*"([^"]*\.aspx?\b[^"]*)"/gi)) if (!vars.has(m[1].toLowerCase())) vars.set(m[1].toLowerCase(), m[2]);
+    const pathOf = (expr) => {
+      const id = expr.trim().match(/^(\w+)\b/);
+      const v = id && vars.get(id[1].toLowerCase());
+      return v ? v.replace(/[?#].*$/, '') : null;
+    };
+    let k = 0;
+    markup = markup.replace(/\u0000/g, () => pathOf(exprs[k++] || '') || '\u0000');
+    // "..." & url & "..." inside Response.Write
+    if (vars.size) code = code.replace(/"\s*&\s*(\w+)\s*&\s*"/g, (all, id) => { const v = vars.get(id.toLowerCase()); return v ? v.replace(/[?#].*$/, '') : all; });
+    return { markup: stripMarkup(markup), code };
   }
   const INCLUDE_RE = /<!--\s*#include\s+(?:file|virtual)\s*=\s*["']?([^"'\s>]+)["']?\s*-->/gi;
 
@@ -478,21 +521,28 @@ const SMCore = (() => {
   const jsNavTokens = (js) => allMatches(JS_NAV, js).map((m) => m[1]);
   // Page URLs in string literals of script the user triggers: covers URLs built in variables
   // (var url = "SetDateSubWin.asp?d=" + d; window.open(url ...)). Ajax endpoints are data, not screens.
-  const AJAX_BEFORE = /(?:\$\.(?:ajax|get|post|getJSON)|\.load|\bfetch|\burl\s*:|\.open\s*\(\s*["'](?:GET|POST)["']\s*,)\s*\(?\s*$/i;
+  // Ajax calls usually fetch data, but $('#dlg').load('x.asp') / $.get('x.asp', html => ...) also show a
+  // page inside a pop-up. Their URLs are marked "ajax:" and kept only when the target page writes HTML.
+  const AJAX_BEFORE = /(?:\$\.(?:ajax|get|post|getJSON)|\.load|\bfetch|\baxios(?:\.\w+)?|\burl\s*:|\.open\s*\(\s*["'](?:GET|POST)["']\s*,)\s*\(?\s*$/i;
   function jsUrlTokens(js) {
     const out = [];
-    for (const m of js.matchAll(/(["'])((?:(?!\1)[^\\\n]|\\.)*?\.aspx?\b(?:(?!\1)[^\\\n])*)\1/gi)) {
-      if (AJAX_BEFORE.test(js.slice(Math.max(0, m.index - 40), m.index))) continue;
-      for (const t of aspxTokens(m[2])) out.push(t);
+    for (const m of js.matchAll(/(["'`])((?:(?!\1)[^\\\n]|\\.)*?\.aspx?\b(?:(?!\1)[^\\\n])*)\1/gi)) {
+      const ajax = AJAX_BEFORE.test(js.slice(Math.max(0, m.index - 40), m.index));
+      for (const t of aspxTokens(m[2].replace(/\$\{[^}]*\}/g, ''))) out.push(ajax ? 'ajax:' + t : t);
     }
     return out;
   }
   // function name -> body, for <script> blocks and .js files. Braces inside strings are skipped and a
   // body is capped, so minified libraries (jQuery etc.) stay linear.
   const MAX_FN = 20000;
+  // function f() {, f = function () {, const f = (a) => {, f: function () {, f(a) { (class / object method)
+  const FN_RE = /(?:\bfunction\s+([\w$]+)\s*\([^)]*\)|\b([\w$]+)\s*[:=]\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*\([^)]*\)|\([^)]*\)\s*=>|[\w$]+\s*=>)|^[ \t]*(?:async\s+)?([\w$]+)\s*\([^)]*\))\s*\{/gm;
+  const NOT_FN = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'function', 'return', '$', 'jquery']);
   function jsFunctions(js) {
     const map = new Map();
-    for (const m of js.matchAll(/\bfunction\s+(\w+)\s*\([^)]*\)\s*\{/g)) {
+    for (const m of js.matchAll(FN_RE)) {
+      const name = m[1] || m[2] || m[3];
+      if (NOT_FN.has(name.toLowerCase())) continue;
       let depth = 1, i = m.index + m[0].length;
       const start = i, stop = Math.min(js.length, start + MAX_FN);
       while (i < stop && depth) {
@@ -500,11 +550,29 @@ const SMCore = (() => {
         if (c === '{') depth++;
         else if (c === '}') depth--;
         else if (c === '"' || c === "'" || c === '`') {
-          while (i < stop && js[i] !== c && js[i] !== '\n') i += js[i] === '\\' ? 2 : 1;
+          while (i < stop && js[i] !== c && (c === '`' || js[i] !== '\n')) i += js[i] === '\\' ? 2 : 1;
           i++;
         }
       }
-      map.set(m[1].toLowerCase(), js.slice(start, depth ? i : i - 1));
+      const key = name.toLowerCase();
+      map.set(key, (map.has(key) ? map.get(key) + '\n' : '') + js.slice(start, depth ? i : i - 1));
+    }
+    // URL constants / tables: var URL_CAL = "x.asp"; const PAGES = { cal: "x.asp" }; stored as "=name"
+    for (const m of js.matchAll(/(?:\b(?:var|let|const)\s+|^[ \t]*|[{,][ \t]*)([\w$]+)\s*[:=](?!=)\s*(?=["'`{\[])/gm)) {
+      const at = m.index + m[0].length;
+      let val;
+      if (js[at] === '{' || js[at] === '[') {
+        const body = chunkAfter(js, at + 1, 3000); // up to the matching close
+        val = body;
+      } else val = js.slice(at, (js.slice(at).search(/[;\n]/) + 1 || js.length - at + 1) + at - 1);
+      if (!/\.aspx?\b/i.test(val)) continue;
+      const key = '=' + m[1].toLowerCase();
+      map.set(key, (map.get(key) || '') + '\n' + val);
+    }
+    // client-side VBScript procedures
+    for (const m of js.matchAll(/^[ \t]*(?:(?:Public|Private)\s+)?(?:Sub|Function)\s+(\w+)[^\n]*\n([\s\S]{0,20000}?)^[ \t]*End\s+(?:Sub|Function)\b/gim)) {
+      const key = m[1].toLowerCase();
+      if (!map.has(key)) map.set(key, m[2]);
     }
     return map;
   }
@@ -520,8 +588,18 @@ const SMCore = (() => {
     if (depth === 0 && memo.has(name)) return memo.get(name);
     seen.add(name);
     const out = jsUrlTokens(body);
+    for (const c of calledNames(body)) if (funcs.has('=' + c)) out.push(...jsUrlTokens(funcs.get('=' + c)));
     if (depth < 3) for (const c of calledNames(body)) if (funcs.has(c)) out.push(...funcUrls(c, funcs, depth + 1, seen));
     if (depth === 0) memo.set(name, out);
+    return out;
+  }
+  // URLs a piece of handler code reaches: functions it calls and URL constants it names.
+  function refUrls(js, funcs) {
+    const out = [];
+    for (const c of calledNames(js)) {
+      if (funcs.has(c)) out.push(...funcUrls(c, funcs));
+      if (funcs.has('=' + c)) out.push(...jsUrlTokens(funcs.get('=' + c)));
+    }
     return out;
   }
   // The code of a call's arguments / an assignment's value starting at i: up to the closing ")" or ";".
@@ -540,28 +618,74 @@ const SMCore = (() => {
     }
     return js.slice(start, i);
   }
-  // Handlers bound in script: $('#btn').click(...), $('#btn').on('click', ...), $(document).on('click', '#btn', ...),
-  // document.getElementById('btn').onclick = ... / .addEventListener('click', ...). The element gives the label.
+  // Handlers bound in script: $(sel).click(...), $(sel).on / bind / one('click', ...), $(document).on('click', sel, ...),
+  // $(document).delegate(sel, 'click', ...), getElementById(id) / querySelector(sel) .onclick = ... /
+  // .addEventListener('click', ...). The element the selector names gives the label.
+  const EV = String.raw`(?:click|dblclick|change|submit|mousedown|mouseup|touchend|keydown|keyup)`;
+  const Q = String.raw`["']([^"']+)["']`;
   const BIND_RE = new RegExp([
-    String.raw`(?:\$|jQuery)\(\s*["']([#.][\w-]+)[^"']*["']\s*\)\s*\.\s*(?:on\s*\(\s*["'](?:click|dblclick|change)["']\s*,|(?:click|dblclick|change)\s*\()`,
-    String.raw`(?:\$|jQuery)\(\s*document\s*\)\s*\.\s*on\s*\(\s*["'](?:click|dblclick|change)["']\s*,\s*["']([#.][\w-]+)[^"']*["']\s*,`,
-    String.raw`getElementById\(\s*["']([\w-]+)["']\s*\)\s*\.\s*(?:on(?:click|dblclick|change)\s*=|addEventListener\s*\(\s*["'](?:click|dblclick|change)["']\s*,)`,
+    String.raw`(?:\$|jQuery)\(\s*` + Q + String.raw`\s*\)\s*\.\s*(?:(?:on|bind|one|live)\s*\(\s*["']` + EV + String.raw`[^"']*["']\s*,|` + EV + String.raw`\s*\()`,
+    String.raw`(?:\$|jQuery)\(\s*(?:document|window|["']body["'])\s*\)\s*\.\s*on\s*\(\s*["']` + EV + String.raw`[^"']*["']\s*,\s*` + Q + String.raw`\s*,`,
+    String.raw`\.\s*delegate\s*\(\s*` + Q + String.raw`\s*,\s*["']` + EV + String.raw`["']\s*,`,
+    String.raw`(?:getElementById|querySelector(?:All)?|getElementsByName)\(\s*` + Q + String.raw`\s*\)(?:\s*\[\s*\d+\s*\])?\s*\.\s*(?:on` + EV + String.raw`\s*=|addEventListener\s*\(\s*["']` + EV + String.raw`["']\s*,|forEach\s*\()`,
   ].join('|'), 'gi');
+  // The first tag a simple CSS selector names: #id, [name=x], .class, tag (last compound of the selector).
+  function findTag(sel, markup, attrName = '') {
+    const last = sel.trim().split(/[\s>+~,]+/).pop() || '';
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const conds = [];
+    let m;
+    if (attrName) conds.push(String.raw`\b` + attrName + String.raw`\s*=\s*["']?` + esc(sel.trim()) + String.raw`["'\s/>]`);
+    else {
+      if ((m = last.match(/#([\w-]+)/))) conds.push(String.raw`\bid\s*=\s*["']?` + esc(m[1]) + String.raw`["'\s/>]`);
+      for (const a of last.matchAll(/\[\s*([\w-]+)\s*(?:[*^$|~]?=\s*["']?([^"'\]]*)["']?)?\s*\]/g)) {
+        conds.push(String.raw`\b` + esc(a[1]) + (a[2] != null ? String.raw`\s*=\s*["']?` + esc(a[2]) : ''));
+      }
+      for (const c of last.matchAll(/\.([\w-]+)/g)) conds.push(String.raw`\bclass\s*=\s*["'][^"']*\b` + esc(c[1]) + String.raw`\b`);
+    }
+    const tag = attrName ? '' : (last.match(/^([A-Za-z][\w]*)/) || [, ''])[1];
+    if (!conds.length && !tag) return null;
+    const re = new RegExp(String.raw`<(` + (tag ? esc(tag) : String.raw`[A-Za-z][\w:]*`) + String.raw`)\b(` + conds.map((c) => '(?=[^>]*' + c + ')').join('') + String.raw`[^>]*)>`, 'i');
+    return re.exec(markup);
+  }
   function boundLinks(scripts, markup, funcs) {
     const out = [];
     for (const js of scripts) {
       for (const m of js.matchAll(BIND_RE)) {
-        const sel = m[1] || m[2] || '#' + m[3];
+        const sel = m[1] || m[2] || m[3] || m[4];
         const body = chunkAfter(js, m.index + m[0].length);
         const urls = new Set(jsUrlTokens(body));
-        for (const c of calledNames(body)) for (const u of funcUrls(c, funcs)) urls.add(u);
+        for (const u of refUrls(body, funcs)) urls.add(u);
         if (!urls.size) continue;
-        const name = sel.slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const re = sel[0] === '#' ? new RegExp(String.raw`<([A-Za-z][\w:]*)\b([^>]*\b(?:id|name)\s*=\s*["']?` + name + String.raw`\b[^>]*)>`, 'i')
-          : new RegExp(String.raw`<([A-Za-z][\w:]*)\b([^>]*\bclass\s*=\s*["'][^"']*\b` + name + String.raw`\b[^>]*)>`, 'i');
-        const tag = re.exec(markup);
-        const trig = tag ? tagTrigger(tag, markup) : { type: 'other', label: '' };
+        const tag = findTag(sel, markup, /getElementById/i.test(m[0]) ? 'id' : /getElementsByName/i.test(m[0]) ? 'name' : '');
+        let trig = tag ? tagTrigger(tag, markup) : { type: 'other', label: '' };
+        if (tag && trig.type === 'other') trig = { ...trig, type: 'button' };
         for (const raw of urls) out.push({ raw, trig });
+      }
+    }
+    return out;
+  }
+  // Client-side VBScript (old IE intranets): Sub btnCal_onclick ... End Sub, and <script for="btnCal" event="onclick">.
+  function vbClientLinks(markup, funcs) {
+    const out = [];
+    const label = (id) => {
+      const tag = findTag(id, markup, 'id') || findTag(id, markup, 'name');
+      const trig = tag ? tagTrigger(tag, markup) : { type: 'other', label: '' };
+      return trig.type === 'other' && tag ? { ...trig, type: 'button' } : trig;
+    };
+    for (const sc of allMatches(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, markup)) {
+      const forId = attr(sc[1], 'for') || (sc[1].match(/\bfor\s*=\s*'?([\w-]+)/i) || [])[1];
+      if (forId) {
+        const urls = new Set(jsUrlTokens(sc[2]));
+        for (const u of refUrls(sc[2], funcs)) urls.add(u);
+        for (const raw of urls) out.push({ raw, trig: label(forId) });
+        continue;
+      }
+      if (!/vbscript/i.test(sc[1])) continue;
+      for (const m of allMatches(/\bSub\s+([\w-]+?)_on(click|dblclick|change)\b[^\n]*\n([\s\S]*?)\bEnd\s+Sub\b/gi, sc[2])) {
+        const urls = new Set(jsUrlTokens(m[3]));
+        for (const u of refUrls(m[3], funcs)) urls.add(u);
+        for (const raw of urls) out.push({ raw, trig: label(m[1]) });
       }
     }
     return out;
@@ -576,12 +700,13 @@ const SMCore = (() => {
       const urls = new Set();
       for (const js of handlers) {
         for (const u of jsNavTokens(js)) urls.add(u);
-        for (const c of calledNames(js)) for (const u of funcUrls(c, funcs)) urls.add(u);
+        for (const u of refUrls(js, funcs)) urls.add(u);
       }
       if (!urls.size) continue;
       let trig = tagTrigger(m, markup);
       // <img onclick> / <span onclick>: still something the user clicks
       if (trig.type === 'other' && /\bon(?:click|dblclick)\s*=/i.test(m[2])) trig = { ...trig, type: 'button' };
+      if (/\bonload\s*=/i.test(m[2]) && !/\bon(?:click|dblclick|change)\s*=/i.test(m[2])) trig = { type: 'load', label: '' };
       for (const raw of urls) out.push({ raw, trig });
     }
     return out;
@@ -1007,6 +1132,27 @@ const SMCore = (() => {
       return f ? aspByLower.get(f.path.toLowerCase()) || null : null;
     };
     const resolveAny = (raw, fromPath) => (/\.asp$/i.test(raw.split(/[?#]/)[0]) ? resolveAsp(raw, fromPath) : resolveAspx(raw, fromPath));
+    // Classic ASP links: "ajax:" URLs only when the target writes HTML (a page shown in a pop-up), and a path that
+    // does not resolve from the page (built from a base-path variable, or relative to a .js) by its unique tail.
+    const writesHtml = (s) => {
+      const f = byLower.get(s.file.toLowerCase());
+      return !!f && /<(?:html|body|table|div|form|ul|select|input|iframe)\b/i.test(f.asp ? f.asp.markup + '\n' + f.asp.code : f.text);
+    };
+    function resolveLink(raw, fromPath) {
+      const ajax = raw.startsWith('ajax:');
+      if (ajax) raw = raw.slice(5);
+      let t = resolveAny(raw, fromPath);
+      if (!t && /\.asp$/i.test(raw.split(/[?#]/)[0])) {
+        const tail = raw.split(/[?#]/)[0].replace(/\\/g, '/').split('/').filter((x) => x && x !== '.' && x !== '..').join('/').toLowerCase();
+        const hits = aspScreens.filter((s) => ('/' + s.file.toLowerCase()).endsWith('/' + tail));
+        const near = hits.filter((s) => s.module === moduleOf(fromPath));
+        t = hits.length === 1 ? hits[0] : near.length === 1 ? near[0] : null;
+        if (t) via.tail = (via.tail || 0) + 1;
+      }
+      if (t && ajax && !writesHtml(t)) return { skip: true };
+      return t ? { t, ajax } : { skip: ajax };
+    }
+    const via = {}; // how many links needed a fallback, for the load log
 
     // 5. Transitions, each with the user operations that trigger it
     const edges = new Map(); // "from|to" -> edge
@@ -1162,10 +1308,14 @@ const SMCore = (() => {
       const { markup, code } = f.asp;
       const written = code.replace(/""/g, '"'); // HTML written by Response.Write "..."
       const own = scriptFiles(f).filter((js) => (jsUsers.get(js.path) || 0) <= 2);
+      const scripts = inlineScripts(markup);
       const out = [
-        ...markupLinks(markup),
+        ...markupLinks(markup.replace(/(<script\b[^>]*>)[\s\S]*?(<\/script\s*>)/gi, '$1$2')),
+        ...scripts.flatMap(jsUrlTokens).map((raw) => ({ raw, trig: other })),
         ...scriptedLinks(markup, funcs),
-        ...boundLinks([...inlineScripts(markup), ...own.map((js) => js.code)], markup, funcs),
+        ...boundLinks([...scripts, ...own.map((js) => js.code)], markup, funcs),
+        ...vbClientLinks(markup, funcs),
+        ...jsUrlTokens(code).filter((u) => !u.startsWith('ajax:')).map((raw) => ({ raw, trig: other })), // any page path in server code
         ...own.flatMap((js) => jsUrlTokens(js.code)).map((raw) => ({ raw, trig: other })),
         ...markupLinks(written, { tagsOnly: true }),
         ...scriptedLinks(written, funcs),
@@ -1189,9 +1339,9 @@ const SMCore = (() => {
       const f = byLower.get(s.file.toLowerCase());
       const incs = includeClosure(f);
       for (const l of aspOwnLinks(f, funcsFor(f, [f, ...incs]))) {
-        const t = resolveAny(l.raw, l.from);
-        if (t) addEdge(s.key, t.key, [l.trig]);
-        else aspUnresolved(l.raw);
+        const r = resolveLink(l.raw, l.from);
+        if (r.t) addEdge(s.key, r.t.key, [l.trig]);
+        else if (!r.skip) aspUnresolved(l.raw);
       }
       s.includes = incs.map((i) => i.path);
     }
@@ -1225,7 +1375,7 @@ const SMCore = (() => {
       if (!includedSet.has(f.path.toLowerCase())) continue;
       const targets = new Map();
       for (const l of aspOwnLinks(f, funcsFor(f, [f, ...includeClosure(f)]))) {
-        const t = resolveAny(l.raw, l.from);
+        const t = resolveLink(l.raw, l.from).t;
         if (!t) continue;
         if (!targets.has(t.key)) targets.set(t.key, []);
         const list = targets.get(t.key);
@@ -1238,29 +1388,160 @@ const SMCore = (() => {
       masters.push({ key: f.path, name: basename(f.path), module: moduleOf(f.path), targets: [...targets.keys()], triggers, users });
     }
 
-    // For the load log: web pages with no transition in or out, and where their file name is written
-    // (path:line only, never the code), to see which way of linking was not understood.
-    function isolatedPages() {
-      const linked = new Set();
-      for (const e of edges.values()) { linked.add(e.from); linked.add(e.to); }
-      for (const m of masters) for (const k of m.targets) linked.add(k);
-      const out = [];
-      for (const s of screens.values()) {
-        if ((s.kind !== 'asp' && s.kind !== 'aspx') || linked.has(s.key)) continue;
-        const name = basename(s.file).toLowerCase();
-        const mentions = [];
-        for (const f of files) {
-          if (f.path === s.file || mentions.length >= 8) continue;
-          const lower = f.text.toLowerCase();
-          let i = lower.indexOf(name);
-          while (i >= 0 && mentions.length < 8) {
-            mentions.push(f.path + ':' + (lower.slice(0, i).split('\n').length));
-            i = lower.indexOf(name, i + name.length);
+    // ---- load log diagnostics: structure only, never code or on-screen text ----
+    // A line's "shape": identifiers that are not well-known API words become x, strings become "…"
+    // (except the page path being looked for), non-ASCII text and numbers are dropped.
+    const KEEP = new Set(('var let const function return if else new this true false null typeof void async await of in for while ' +
+      'window document location href replace assign open close self top parent opener frames forms action submit target value innerhtml ' +
+      'src getelementbyid queryselector queryselectorall getelementsbyname addeventlistener onclick ondblclick onchange onload onsubmit ' +
+      'onfocus onblur onkeydown onmousedown showmodaldialog showmodelessdialog navigate settimeout encodeuricomponent escape focus ' +
+      '$ jquery on click dblclick change bind one live delegate load ajax get post getjson fetch axios html dialog modal attr prop data val ' +
+      'ready then fire swal url type success done each find append show hide trigger ' +
+      'response write redirect server transfer execute urlencode request querystring form session dim set call sub end const not and or ' +
+      'a input button img form select option iframe frame frameset area meta script name id class method alt title body div span td tr ' +
+      'li ul language vbscript javascript event http equiv refresh content include file virtual').split(' '));
+    function shape(line, target) {
+      const strs = [];
+      const keep = (x) => String.fromCharCode(0xe000 + strs.push(x) - 1); // private-use char: untouched below
+      return line.replace(/[^\x00-\x7f]+/g, '')
+        .replace(/(["'`])((?:(?!\1)[^\\\n]|\\.)*)\1/g, (all, q, body) => {
+          const low = body.toLowerCase();
+          if (target && low.includes(target)) return keep(q + (low.indexOf(target) > 0 ? '…' : '') + target + (low.includes('?') ? '?…' : '') + q);
+          if (/\.aspx?\b/.test(low)) return keep(q + '….asp' + q);
+          return keep(q + (body ? '…' : '') + q);
+        })
+        .replace(/[A-Za-z_$][\w$]*/g, (w) => (KEEP.has(w.toLowerCase()) ? w : 'x'))
+        .replace(/\d+/g, '0')
+        .replace(/[\ue000-\uf8ff]/g, (c) => strs[c.charCodeAt(0) - 0xe000])
+        .replace(/\s+/g, ' ').trim().slice(0, 180);
+    }
+    // What kind of place offset i of file f is in.
+    function placeOf(f, i) {
+      const t = f.text, e = ext(f.path);
+      const before = t.slice(0, i), low = before.toLowerCase();
+      if (e === 'js') {
+        const line = before.slice(before.lastIndexOf('\n') + 1);
+        return { where: /\/\/|^\s*\*/.test(line) || low.lastIndexOf('/*') > low.lastIndexOf('*/') ? 'js file, comment' : 'js file', js: true };
+      }
+      if (['vb', 'cs', 'config', 'aspx', 'ascx', 'master'].includes(e)) return { where: e + ' file' };
+      const lastOpen = before.lastIndexOf('<%'), lastClose = before.lastIndexOf('%>');
+      if (lastOpen > lastClose) {
+        const line = before.slice(before.lastIndexOf('\n') + 1);
+        const inStr = ((line.match(/"/g) || []).length % 2) === 1;
+        if (/^\s*'|^\s*rem\b/i.test(line) || (!inStr && /'/.test(line.replace(/"[^"]*"/g, '')))) return { where: 'server code, comment' };
+        if (t[lastOpen + 2] === '=') return { where: 'server <%= %>' };
+        return { where: /Response\.Write/i.test(line) ? 'server code, Response.Write' : 'server code' };
+      }
+      if (before.lastIndexOf('<!--') > before.lastIndexOf('-->') && /<!--\s*#include/i.test(t.slice(before.lastIndexOf('<!--'), i))) return { where: '#include' };
+      const sOpen = low.lastIndexOf('<script'), sClose = low.lastIndexOf('<\/script');
+      if (sOpen > sClose) {
+        const tag = t.slice(sOpen, t.indexOf('>', sOpen) + 1);
+        const lang = /vbscript/i.test(tag) ? 'VBScript' : 'JS';
+        const line = before.slice(before.lastIndexOf('\n') + 1);
+        const comment = /(^|[^:])\/\//.test(line.replace(/(["'`])(?:(?!\1).)*\1/g, '""')) || low.lastIndexOf('/*') > Math.max(low.lastIndexOf('*/'), sOpen);
+        return { where: `<script> ${lang}${/\brunat\s*=\s*["']?server/i.test(tag) ? ' (server)' : ''}${comment ? ', comment' : ''}`, js: true, from: sOpen };
+      }
+      const cOpen = before.lastIndexOf('<!--'), cClose = before.lastIndexOf('-->');
+      if (cOpen > cClose) return { where: 'HTML comment' };
+      const tOpen = before.lastIndexOf('<'), tClose = before.lastIndexOf('>');
+      if (tOpen > tClose) {
+        const tagName = (t.slice(tOpen + 1).match(/^[\w:]+/) || [''])[0].toLowerCase();
+        const attrs = t.slice(tOpen, i);
+        const an = (attrs.match(/([\w:-]+)\s*=\s*["']?[^"'=]*$/) || [, '?'])[1].toLowerCase();
+        return { where: `<${tagName} ${an}=>` };
+      }
+      return { where: 'page text' };
+    }
+    // The function around offset i in a script, and where its name is used elsewhere.
+    function enclosingFn(text, i, from = 0) {
+      let best = null;
+      for (const m of text.slice(from, i).matchAll(FN_RE)) best = { name: m[1] || m[2] || m[3], at: from + m.index };
+      if (!best) return null;
+      // still inside it? count braces from the header to i
+      let depth = 0;
+      for (let k = text.indexOf('{', best.at); k >= 0 && k < i; k++) { if (text[k] === '{') depth++; else if (text[k] === '}') depth--; }
+      return depth > 0 ? best.name : null;
+    }
+    function fnUses(name, defFile) {
+      const re = new RegExp('\\b' + name.replace(/\$/g, '\\$') + '\\b', 'gi');
+      let attr = 0, script = 0, bind = 0, pages = new Set();
+      for (const f of files) {
+        if (!['asp', 'inc', 'htm', 'html', 'js'].includes(ext(f.path))) continue;
+        for (const m of f.text.matchAll(re)) {
+          const pl = placeOf(f, m.index);
+          if (f === defFile && /\bfunction\s*$|[:=]\s*$/.test(f.text.slice(Math.max(0, m.index - 12), m.index) + '') ) continue;
+          const after = f.text.slice(m.index + name.length, m.index + name.length + 3);
+          if (/^\s*[:=](?!=)/.test(after) || /function\s+$/.test(f.text.slice(Math.max(0, m.index - 10), m.index))) continue; // definition
+          if (/^<\w+ on\w+=>$/.test(pl.where) || /^<a href=>$/.test(pl.where)) { attr++; pages.add(f.path); }
+          else if (pl.js) {
+            const back = f.text.slice(Math.max(0, m.index - 200), m.index);
+            if (/(?:click|on|bind|delegate|addEventListener)\s*\([^;]*$/i.test(back)) bind++; else script++;
           }
         }
-        out.push({ file: s.file, mentions });
       }
-      return out;
+      return `used: on*/href attr ${attr} (pages ${pages.size}), event binding ${bind}, other script ${script}`;
+    }
+    const lineNo = (text, i) => { let n = 1; for (let k = text.indexOf('\n'); k >= 0 && k < i; k = text.indexOf('\n', k + 1)) n++; return n; };
+
+    function diagnostics() {
+      const inn = new Map(), outn = new Map(), viaMenu = new Map();
+      for (const e of edges.values()) { outn.set(e.from, (outn.get(e.from) || 0) + 1); inn.set(e.to, (inn.get(e.to) || 0) + 1); }
+      for (const m of masters) for (const k of m.targets) viaMenu.set(k, (viaMenu.get(k) || 0) + 1);
+      const web = [...screens.values()].filter((s) => s.kind === 'asp' || s.kind === 'aspx');
+      const pages = [], orphans = [], edgeLines = [];
+      for (const s of web) {
+        const f = byLower.get(s.file.toLowerCase());
+        const bits = [`in ${inn.get(s.key) || 0}`, `menu ${viaMenu.get(s.key) || 0}`, `out ${outn.get(s.key) || 0}`];
+        if (s.entry) bits.push('ENTRY');
+        if (f && f.asp) {
+          const mk = f.asp.markup;
+          const scripts = inlineScripts(mk);
+          const js = scriptFiles(f);
+          const own = js.filter((j) => (jsUsers.get(j.path) || 0) <= 2).length;
+          const funcs = funcsFor(f, [f, ...includeClosure(f)]);
+          const handlers = allMatches(/<[A-Za-z][\w:]*\b[^>]*\bon[a-z]+\s*=/gi, mk).length;
+          const binds = [...scripts, ...js.map((j) => j.code)].reduce((n, x) => n + allMatches(BIND_RE, x).length, 0);
+          const tok = (txt) => allMatches(ASPX_TOKEN, txt).length;
+          const ajax = scripts.concat(js.map((j) => j.code)).reduce((n, x) => n + jsUrlTokens(x).filter((u) => u.startsWith('ajax:')).length, 0);
+          bits.push(`includes ${includeClosure(f).length}`, `<script> ${scripts.length}`, `js own ${own} shared ${js.length - own}`, `functions ${funcs.size}`,
+            `on*= ${handlers}`, `bindings ${binds}`, `paths: markup ${tok(mk.replace(/<script\b[\s\S]*?<\/script\s*>/gi, ''))} script ${scripts.reduce((n, x) => n + tok(x), 0)} server ${tok(f.asp.code)} ajax ${ajax}`);
+          if (/<frameset|<iframe/i.test(mk)) bits.push('frames');
+          if (/\bshowModalDialog|\bwindow\.open|\bopen\s*\(/i.test(mk + js.map((j) => j.code).join('\n'))) bits.push('window.open');
+          if (/\.dialog\s*\(|\.modal\s*\(|Swal\.fire/i.test(mk + js.map((j) => j.code).join('\n'))) bits.push('dialog/modal');
+        }
+        pages.push(`${s.file}  ${bits.join(' | ')}`);
+        if (!s.entry && !inn.get(s.key) && !viaMenu.get(s.key) && orphans.length < 80) {
+          const name = basename(s.file).toLowerCase(), st = stem(s.file).toLowerCase();
+          const lines = [s.file];
+          let n = 0;
+          for (const needle of [name, st]) {
+            for (const g of files) {
+              if (g.path === s.file || n >= 12) continue;
+              const low = g.text.toLowerCase();
+              for (let i = low.indexOf(needle); i >= 0 && n < 12; i = low.indexOf(needle, i + needle.length)) {
+                if (needle === st && (low.startsWith(name, i) || !/["'`/\\]/.test(low[i - 1] || '') || !/["'`]/.test(low[i + st.length] || ''))) continue; // stem only as a whole string
+                const pl = placeOf(g, i);
+                const ls = g.text.lastIndexOf('\n', i) + 1, le = g.text.indexOf('\n', i);
+                let extra = '';
+                if (pl.js) {
+                  const fn = enclosingFn(g.text, i, pl.from || 0);
+                  extra = fn ? `  [inside a function, ${fnUses(fn, g)}]` : '  [top level of script]';
+                }
+                const users = ext(g.path) === 'js' ? ` (linked by ${jsUsers.get(g.path) || 0} pages)` : '';
+                lines.push(`    ${g.path}:${lineNo(g.text, i)}${users}  ${pl.where}${needle === st ? '  (name without .asp)' : ''}${extra}`);
+                lines.push(`        ${shape(g.text.slice(ls, le < 0 ? undefined : le), name)}`);
+                n++;
+              }
+            }
+          }
+          if (n === 0) lines.push('    (file name not written anywhere)');
+          orphans.push(lines.join('\n'));
+        }
+      }
+      const kind = new Map([...screens.values()].map((s) => [s.key, s.file]));
+      for (const e of edges.values()) edgeLines.push(`${kind.get(e.from)} -> ${kind.get(e.to)}  [${e.triggers.map((t) => t.type).join(',')}]`);
+      for (const m of masters) edgeLines.push(`(shared ${m.key}, used by ${m.users.length}) -> ${m.targets.map((k) => kind.get(k)).join(', ')}`);
+      return { pages, orphans, edges: edgeLines, fallback: { ...via } };
     }
 
     // 6. Module kinds and dependencies
@@ -1325,7 +1606,7 @@ const SMCore = (() => {
       edges: [...edges.values()],
       masters,
       unresolved: [...unresolved].map(([raw, count]) => ({ raw, count })),
-      isolated: isolatedPages(),
+      diag: (() => { try { return diagnostics(); } catch (e) { return { pages: [], orphans: [], edges: [], fallback: { error: String(e && e.message || e) } }; } })(),
     };
   }
 
@@ -1853,9 +2134,9 @@ const SMUI = (() => {
       renderLogButton();
       return;
     }
-    const { isolated = [], ...found } = r;
+    const { diag = null, ...found } = r;
     S = { rootName: root, ...found, loadInfo: { files: files.length, sjis: meta.sjis || 0, skipped: meta.skipped || 0, ignored: meta.ignored || {}, at: new Date().toISOString() } };
-    if (loadLog) loadLog.result = { modules: S.modules, screens: S.screens.length, edges: S.edges.length, unresolved: S.unresolved?.length || 0, unresolvedList: S.unresolved || [], isolated };
+    if (loadLog) loadLog.result = { modules: S.modules, screens: S.screens.length, edges: S.edges.length, unresolved: S.unresolved?.length || 0, unresolvedList: S.unresolved || [], diag };
     dirty = true;
     ui.linkMod = ''; ui.linkQ = '';
     selected = S.screens.find((s) => s.include && s.entry)?.key || S.screens.find((s) => s.include)?.key || null;
@@ -1908,7 +2189,7 @@ const SMUI = (() => {
       'screen-map load log',
       `time      : ${L.started.toISOString()}`,
       `browser   : ${navigator.userAgent}`,
-      `page      : ${decodeURIComponent(location.pathname)}`,
+      `page      : ${decodeURIComponent(location.pathname).slice(0, 200)}`,
       `method    : ${L.method}`,
       `folder    : ${L.root}`,
       `dirs      : ${L.dirs || '-'}`,
@@ -1920,7 +2201,15 @@ const SMUI = (() => {
       res ? `result    : modules ${res.modules.length}, screens ${res.screens}, edges ${res.edges}, unresolved ${res.unresolved}` : 'result    : (analyze failed)',
       ...(res ? sec('modules', res.modules.map((m) => `${m.id || ''} ${m.name}  [${m.kind || '-'} / ${m.lang || '-'}]  ${m.path}`)) : []),
       ...(res ? sec('unresolved links (target page not found)', (res.unresolvedList || []).map((u) => `${u.raw}  ×${u.count}`)) : []),
-      ...(res ? sec('pages with no transition (where the file name is written: path:line)', (res.isolated || []).map((p) => `${p.file}\r\n    ${p.mentions.length ? p.mentions.join('\r\n    ') : '(not mentioned anywhere)'}`)) : []),
+      ...(res && res.diag ? [
+        '', '== how to read the sections below ==',
+        'No code or screen text is written here: identifiers are shown as x, strings as "…",',
+        'Japanese text and numbers are removed. Only the page file name being looked for is kept.',
+        `fallback  : ${JSON.stringify(res.diag.fallback)}`,
+        ...sec('pages nobody links to (not entry): where the file name is written, place kind, line shape', res.diag.orphans.map((x) => x.replace(/\n/g, '\r\n'))),
+        ...sec('web pages (in / via shared menu / out, and what the page contains)', res.diag.pages),
+        ...sec('transitions found (from -> to [operation])', res.diag.edges),
+      ] : []),
       ...sec('errors', L.errors),
       ...sec('read files', L.read.sort()),
       ...sec('too big (> 5 MB)', L.tooBig),

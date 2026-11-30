@@ -20,7 +20,7 @@
 
 中途可以点「作業を保存」下载 `.json`，下次打开继续。需要保密时打开「名前を ID に置き換える」；AI 生成的图可在本机用「名前に戻す」恢复名称。
 
-读不出画面时，「① 读取」页会说明原因（发布目录、ASP.NET Core 等），并可以点「下载读取日志（.txt）」。日志列出读取的文件、没读的文件、跳过的 bin/obj 文件夹和读取错误，只有路径和大小，没有文件内容。日志还会列出找不到目标的链接，以及没有任何跳转的页面在哪些文件的第几行被提到（只有「路径:行号」），方便判断哪种写法还没识别。
+读不出画面时，「① 读取」页会说明原因（发布目录、ASP.NET Core 等），并可以点「下载读取日志（.txt）」。日志列出读取的文件、没读的文件、跳过的 bin/obj 文件夹和读取错误，只有路径和大小，没有文件内容。日志还会列出：找不到目标的链接；每个页面的进出跳转数和构成（脚本、函数、事件绑定、`.js`、路径出现在哪里的个数）；所有识别到的跳转；没人链接到的页面在哪些文件第几行被提到、那里是什么位置（属性 / 脚本 / 服务器代码 / 注释等）、所在函数被谁调用，以及那一行的「形状」。形状里标识符换成 `x`、字符串换成 `"…"`、日文和数字去掉，只留下要找的页面文件名，所以不含代码和画面文字，但足够判断是哪种写法没识别。
 
 ## 准确性
 
@@ -33,7 +33,7 @@
 | VB.NET / C# WinForms | `Me.Text` / `this.Text`，`lblTitle.Text` | `FrmX.Show/ShowDialog`、创建后调用 `Show/ShowDialog`、`ShowForm(Of FrmX)` | `MainForm`、`StartupObject`、`Application.Run` |
 | VB6 | `.frm` 的 `Caption` | `frmX.Show` | `.vbp` 的 `Startup` |
 | ASP.NET WebForms | `Title=`、`<title>`、`Page.Title`、`lblTitle` | 代码和标记里的 `*.aspx`、URL 常量、用户控件、母版页菜单 | `loginUrl` / `defaultUrl` / `Default.aspx` |
-| 经典 ASP（`.asp`） | `<title>`；多数页面共用同一个 `<title>`（系统名）时改用 `<h1>`〜`<h3>` | `<a href>`、`<form action>`、`onclick` 等事件 / `javascript:` 里的 `location.href`・`window.open`（包括 `<script>` 和 `<script src>` 引用的 `.js` 里的函数；用 `<!-- //-->` 包起来的旧式脚本；URL 先放进变量再打开的写法）、jQuery `$('#id').click` / `.on('click')`、只被一两个页面引用的 `.js` 里的页面 URL、`Response.Write` 输出的链接和按钮、链接到 `.asp` 的静态 `.html` 入口页、`Response.Redirect` / `Server.Transfer`（包括变量）。被 `<!-- #include -->` 的文件不算画面，里面的链接按公共菜单处理 | 应用根目录的 `default.asp` / `index.asp` / `login.asp`，否则 `*logon.asp` / `*login.asp` |
+| 经典 ASP（`.asp`） | `<title>`；多数页面共用同一个 `<title>`（系统名）时改用 `<h1>`〜`<h3>` | `<a href>`、`<form action>`、`onclick` 等事件 / `javascript:` 里的 `location.href`・`window.open`（包括 `<script>` 和 `<script src>` 引用的 `.js` 里的函数；用 `<!-- //-->` 包起来的旧式脚本；URL 先放进变量再打开的写法）、箭头函数 / `const f = function` / 对象方法、模板字符串、JS 里的 URL 常量和 URL 表（`var URL_CAL = "…asp"`、`{cal: "…asp"}`）、jQuery `click` / `on` / `bind` / `delegate` 和 `querySelector` / `addEventListener`（按 `#id`、`.class`、`[name=…]` 找到按钮文字）、`$('#dlg').load()` 等 Ajax 打开的弹出画面（目标页面输出 HTML 时才算，JSON 接口不算）、客户端 VBScript（`Sub btnX_onclick`、`<script for= event=>`）、`<select>` 的 `<option value="x.asp">`、`<area>`、`<frame>` / `<iframe>`、`<meta refresh>`、`<%= 变量 %>` 和 `Response.Write` 里拼接的 URL 变量、服务器代码里的页面路径、只被一两个页面引用的 `.js` 里的页面 URL、`Response.Write` 输出的链接和按钮、链接到 `.asp` 的静态 `.html` 入口页；从页面算不出的路径（基准路径变量拼接、IIS 虚拟目录名不同）按路径末尾唯一匹配、`Response.Redirect` / `Server.Transfer`（包括变量）。被 `<!-- #include -->` 的文件不算画面，里面的链接按公共菜单处理 | 应用根目录的 `default.asp` / `index.asp` / `login.asp`，否则 `*logon.asp` / `*login.asp` |
 | 模块 | `.sln` / `.vbproj` / `.csproj` / `.vbp` / Web 站点；经典 ASP 按应用文件夹分（有 `global.asa` 的文件夹，否则 `.asp` 所在的上一两层文件夹） | `ProjectReference`、对自家 DLL 的 `Reference` | |
 
 每条跳转都会写出**操作方式**（不出现函数名、控件名）：
