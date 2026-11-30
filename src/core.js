@@ -339,7 +339,9 @@ const SMCore = (() => {
     else if (tn === 'area') type = 'link'; // image map
     else if (tn === 'option') type = 'menu'; // <select onchange="location.href=this.value"><option value="x.asp">
     else if (tn === 'frame' || tn === 'iframe' || tn === 'meta' || tn === 'body' || tn === 'frameset') type = 'load';
-    let label = tn === 'form' ? '' : attr(m[2], 'Text') || (tn === 'option' ? '' : attr(m[2], 'value')) || attr(m[2], 'title') || attr(m[2], 'alt') || '';
+    // a link is named by its text; title / alt only when it has none
+    const hint = attr(m[2], 'title') || attr(m[2], 'alt') || '';
+    let label = tn === 'form' ? '' : attr(m[2], 'Text') || (tn === 'option' ? '' : attr(m[2], 'value')) || (tn === 'a' ? '' : hint);
     if (!label && !m[2].trim().endsWith('/')) {
       const end = lowerOf(text).indexOf('</' + tn, m.index + m[0].length);
       if (end > 0 && (end - m.index < 600 || tn === 'form')) {
@@ -348,8 +350,10 @@ const SMCore = (() => {
           const sub = inner.match(/<input\b[^>]*\btype\s*=\s*["']?(?:submit|image)\b[^>]*>|<button\b[^>]*>[\s\S]*?<\/button>/i);
           if (sub) label = attr(sub[0], 'value') || attr(sub[0], 'alt') || sub[0].replace(/<[^>]*>/g, ' ');
         } else if (!inner.includes('<%')) label = inner.replace(/<[^>]*>/g, ' ');
+        if (tn === 'a' && !caption(label)) label = hint || attr(inner, 'alt') || '';
       }
     }
+    if (tn === 'a' && !caption(label)) label = hint;
     return { type, label: caption(label) };
   }
 
@@ -386,17 +390,50 @@ const SMCore = (() => {
     markup += text.slice(last);
     markup = markup.replace(/<script\b[^>]*\brunat\s*=\s*["']?server["']?[^>]*>([\s\S]*?)<\/script>/gi, (all, body) => { code += '\n' + body; return ' '; });
     code = stripVB(code);
-    const vars = new Map(); // lower name -> page path
-    for (const m of code.matchAll(/\b(\w+)\s*=\s*"([^"]*\.aspx?\b[^"]*)"/gi)) if (!vars.has(m[1].toLowerCase())) vars.set(m[1].toLowerCase(), m[2]);
+    // VBScript variables holding a page path: url = "./x.asp?a=" & a, url_ = url & "&m=1" (chain),
+    // Const BASE = "x.asp", Dim u : u = "x.asp", and every value an If / Else / Select gives it.
+    const vars = new Map(); // lower name -> [path, ...]
+    const addVar = (k, p) => { const l = vars.get(k) || []; if (!l.includes(p) && l.length < 6) l.push(p); vars.set(k, l); };
+    const statements = (line) => { // split at ":" outside strings
+      const out = [];
+      let cur = '', q = false;
+      for (const ch of line) { if (ch === '"') q = !q; if (ch === ':' && !q) { out.push(cur); cur = ''; } else cur += ch; }
+      out.push(cur);
+      return out;
+    };
+    for (const line of code.split('\n')) for (const st of statements(line)) {
+      const m = st.match(/(?:^|\bThen\s+|\bElse\s+)\s*(?:(?:Const|Public|Private)\s+)?([A-Za-z_]\w*)\s*=(?![=<>])\s*(.+)$/i);
+      if (!m || /^(?:if|elseif|while|until|case|for|set)$/i.test(m[1])) continue;
+      const k = m[1].toLowerCase(), expr = m[2];
+      const lit = expr.match(/"([^"]*\.aspx?\b[^"]*)"/i);
+      if (lit) { addVar(k, lit[1]); continue; }
+      const from = expr.match(/^\s*([A-Za-z_]\w*)\b/);
+      if (from && from[1].toLowerCase() !== k && vars.has(from[1].toLowerCase())) for (const p of vars.get(from[1].toLowerCase())) addVar(k, p);
+    }
+    const noQuery = (p) => p.replace(/[?#].*$/, '');
     const pathOf = (expr) => {
       const id = expr.trim().match(/^(\w+)\b/);
       const v = id && vars.get(id[1].toLowerCase());
-      return v ? v.replace(/[?#].*$/, '') : null;
+      return v ? noQuery(v[0]) : null;
     };
     let k = 0;
     markup = markup.replace(/\u0000/g, () => pathOf(exprs[k++] || '') || '\u0000');
-    // "..." & url & "..." inside Response.Write
-    if (vars.size) code = code.replace(/"\s*&\s*(\w+)\s*&\s*"/g, (all, id) => { const v = vars.get(id.toLowerCase()); return v ? v.replace(/[?#].*$/, '') : all; });
+    // "..." & url & "..." in written HTML, and Response.Redirect url / Server.Transfer url: one copy of the
+    // line per value the variable can have.
+    if (vars.size) {
+      const REF = /"\s*&\s*(\w+)\s*&\s*"/g;
+      code = code.split('\n').map((line) => {
+        const nav = line.match(/\b(Response\.Redirect|Server\.(?:Transfer|Execute))\s*\(?\s*([A-Za-z_]\w*)\b(?!\s*\()/i);
+        const ids = [...new Set(allMatches(REF, line).map((r) => r[1].toLowerCase()))].filter((id) => vars.has(id));
+        const out = [];
+        if (ids.length) {
+          const n = Math.max(...ids.map((id) => vars.get(id).length));
+          for (let i = 0; i < n; i++) out.push(line.replace(REF, (all, id) => { const l = vars.get(id.toLowerCase()); return l ? noQuery(l[Math.min(i, l.length - 1)]) : all; }));
+        } else out.push(line);
+        if (nav && vars.has(nav[2].toLowerCase())) for (const p of vars.get(nav[2].toLowerCase())) out.push(`${nav[1]} "${noQuery(p)}"`);
+        return out.join('\n');
+      }).join('\n');
+    }
     return { markup: stripMarkup(markup), code };
   }
   // The text server code sends to the browser (Response.Write, RW "...", ret = ret & "..."): the string
