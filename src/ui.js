@@ -544,14 +544,17 @@ const SMUI = (() => {
           return opts.length ? h('optgroup', { label: `${m.id} ${m.name}` }, opts.map((o) => h('option', { value: o.key }, scrLabel(o)))) : null;
         }));
       const go = (target) => { selected = target.key; fillList(); fillDetail(); };
+      const condNote = (e) => (e.cond?.length ? h('div', { class: 'relation-cond' }, SMReport.condText(e, lang)) : null);
       const sourceCards = ins.length ? ins.map((o) => h('div', { class: 'relation-card' },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
-        h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ', SMReport.opText(o.e, lang) || x.manual))) : [h('p', { class: 'muted' }, x.none)];
+        h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ', SMReport.opText(o.e, lang) || x.manual),
+        condNote(o.e))) : [h('p', { class: 'muted' }, x.none)];
       const targetCards = outs.length ? outs.map((o) => h('div', { class: 'relation-card' },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
         h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ',
           editing ? h('input', { class: 'op', value: SMReport.opText(o.e, lang), placeholder: x.opPh, title: x.opPh,
             oninput: (ev) => { o.e.op = ev.target.value; touch(); } }) : (SMReport.opText(o.e, lang) || x.manual)),
+        condNote(o.e),
         editing ? h('div', { class: 'relation-actions' },
           h('button', { class: 'x', title: x.remove, onclick: () => { S.edges = S.edges.filter((e) => e !== o.e); touch(); fillList(); fillDetail(); } }, '×')) : null)) : [h('p', { class: 'muted' }, x.none)];
       const extCards = (s.external || []).map((o) => h('div', { class: 'relation-card outside' },

@@ -49,7 +49,12 @@ assert.doesNotMatch(md, /按钮「|链接「|公共菜单（母版页）|```text
 const sample = require('../src/demo-data.js');
 const demo = core.analyze(sample.files);
 assert.equal(demo.screens.length, 10);
-assert.equal(demo.edges.length, 13);
+assert.equal(demo.edges.length, 14);
+assert.deepEqual(demo.edges.filter((e) => e.cond).map((e) => [e.from.split('/').pop(), e.to.split('/').slice(-2).join('/'), e.cond]), [
+  ['Dashboard.aspx', 'Orders/List.aspx', ['User.IsInRole("Staff")']],
+  ['Login.aspx', 'page:WebFormsShop/Dashboard.aspx', ['(string)Session["Role"] == "admin"']],
+  ['Login.aspx', 'page:WebFormsShop/Profile.aspx', ['Not ((string)Session["Role"] == "admin")']],
+], 'demo: Visible = IsInRole, if / else on the session; Products/List.aspx is another page');
 assert.equal(demo.masters.length, 1);
 assert.deepEqual(demo.screens.filter((s) => s.external).map((s) => [s.name, s.external.map((o) => [o.url, o.triggers[0].type, o.triggers[0].label])]), [
   ['注文確認', [['https://pay.example.com/checkout', 'button', 'カードで支払う']]],
@@ -62,7 +67,7 @@ assert.ok(edgeFiles.some(([from, to]) => from.endsWith('Orders/List.aspx') && to
 assert.equal(demo.masters[0].users.length, 9);
 const demoMd = report.toMarkdown({ rootName: 'webforms-shop', ...demo }, { lang: 'zh' });
 assert.equal((demoMd.match(/^- S\d+ [^→\n]+$/gm) || []).length, 10, 'AI input lists each page once');
-assert.equal((demoMd.match(/^- S\d+ → S\d+$/gm) || []).length, 13, 'AI input lists direct page pairs only');
+assert.equal((demoMd.match(/^- S\d+ → S\d+$/gm) || []).length, 14, 'AI input lists direct page pairs only');
 assert.doesNotMatch(demoMd, /按钮「|链接「|Site\.master|```text/);
 console.log('screen-map regression checks passed');
 
@@ -358,4 +363,43 @@ End Function
   assert.match(report.toMarkdown(st, { lang: 'ja', anon: true }), /→ \[プロジェクト外\] ×5/);
   assert.ok(!report.toMarkdown(st, { lang: 'ja', anon: true }).includes('example.com'), 'anonymized document hides URLs');
   console.log('outside-the-project link checks passed');
+}
+
+// Obvious conditions on a transition: server-side If on the session / request / a permission variable
+{
+  const files = [
+    { path: 'W/app/menu.asp', text: `<html><title>メニュー</title><body>
+<a href="list.asp">一覧</a>
+<% If Session("kengen") = "1" Then %>
+  <input type="button" value="管理" onclick="location.href='admin.asp'">
+<% Else %>
+  <a href="request.asp">申請</a>
+<% End If %>
+<% If rs.EOF Then %><a href="empty.asp">空</a><% End If %>
+<%
+If Request("mode") = "edit" Then Response.Write "<input type=button value='編集' onclick=""location.href='edit.asp'"">"
+If Session("level") >= 3 Then
+  Response.Write "<a href='both.asp'>両方</a>"
+End If
+%>
+<a href="both.asp">両方2</a>
+<script>if (x) { location.href = 'client.asp'; }</script>
+</body></html>` },
+    ...['list', 'admin', 'request', 'empty', 'edit', 'both', 'client'].map((n) => ({ path: `W/app/${n}.asp`, text: `<html><title>${n}</title></html>` })),
+  ];
+  const r = core.analyze(files);
+  const cond = (n) => r.edges.find((e) => e.to.endsWith('/' + n + '.asp')).cond;
+  assert.deepEqual(cond('admin'), ['Session("kengen") = "1"']);
+  assert.deepEqual(cond('request'), ['Not (Session("kengen") = "1")'], 'Else branch');
+  assert.deepEqual(cond('edit'), ['Request("mode") = "edit"'], 'one-line If');
+  assert.equal(cond('list'), undefined);
+  assert.equal(cond('empty'), undefined, 'not a permission check');
+  assert.equal(cond('both'), undefined, 'also linked without a condition');
+  assert.equal(cond('client'), undefined, 'client-side if');
+  const st = { rootName: 'W', ...r };
+  assert.ok(report.trees(st, 'ja')[0].lines.some((l) => l.includes('「管理」') && l.includes('［条件：Session("kengen") = "1"］')));
+  const anon = report.toMarkdown(st, { lang: 'zh', anon: true });
+  assert.match(anon, /有条件的跳转/);
+  assert.ok(anon.includes('［有条件］') && !anon.includes('kengen'), 'anonymized: no condition text');
+  console.log('transition condition checks passed');
 }
