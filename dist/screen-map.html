@@ -2144,7 +2144,6 @@ const SMUI = (() => {
       hadErrors: (n) => `読み込み中のエラーが ${n} 件あります。「読み込みログを保存」で内容を確認できます。`,
       analyzeFailed: (m) => `解析でエラーが発生しました：${m}　「読み込みログを保存」して開発者に送ってください。`,
       noScreenTry: '.sln / .vbproj / .csproj / .vbp / .aspx / .asp / .frm / .vb / .cs があるフォルダを選び直してください。まず「10画面のサンプルで試す」で動きを確認することもできます。',
-      unresolved: (n) => `行き先の画面が見つからなかったリンク ${n} 件（外部サイトや削除済み画面の可能性）`,
       next: '画面遷移マップを見る →',
       steps: 'フォルダを読み込むと画面同士のつながりが表示されます。必要なら名前や遷移を直して出力してください。作業は JSON で保存できます。',
       mapHint: '左から画面を選ぶと、どこから来て、何をすると次にどこへ行くかが分かります。',
@@ -2196,7 +2195,6 @@ const SMUI = (() => {
       hadErrors: (n) => `读取时有 ${n} 个错误，可以点「下载读取日志」查看。`,
       analyzeFailed: (m) => `解析时出错：${m}　请点「下载读取日志」发给开发者。`,
       noScreenTry: '请重新选择有 .sln / .vbproj / .csproj / .vbp / .aspx / .asp / .frm / .vb / .cs 的文件夹。也可以先点「试用十页示例」看看效果。',
-      unresolved: (n) => `有 ${n} 个链接找不到目标画面（可能是外部网站或已删除的画面）`,
       next: '查看页面跳转图 →',
       steps: '读取文件夹后直接查看页面之间的关联。需要时修改名称或跳转，再导出文档。进度可以保存为 JSON。',
       mapHint: '从左侧选择页面，查看从哪里来、做什么操作、接着去哪里。',
@@ -2564,8 +2562,6 @@ const SMUI = (() => {
         info.skipped ? h('p', { class: 'warn' }, x.skipped(info.skipped)) : null,
         S.screens.length ? null : renderNoScreen(info.ignored),
         loadLog?.errors.length ? h('p', { class: 'warn' }, x.hadErrors(loadLog.errors.length)) : null,
-        S.unresolved?.length ? h('details', {}, h('summary', {}, x.unresolved(S.unresolved.length)),
-          h('ul', { class: 'small' }, S.unresolved.slice(0, 200).map((u) => h('li', {}, `${u.raw}（${u.count}）`)))) : null,
         v.screens.length ? h('button', { class: 'primary', onclick: () => setTab(1) }, x.next) : null));
     }
     return box;
