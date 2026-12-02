@@ -1400,6 +1400,168 @@ const SMCore = (() => {
         s.external = list;
       }
     }
+    // Conditions on a transition, only the obvious ones: every place the page names the target is inside a
+    // server-side If on the session, the request or a permission-like variable (If Session("kengen") = "1" Then).
+    // Client-side ifs, other conditions and targets reached through functions elsewhere get no note.
+    const PERM_COND = /\bSession\s*[([]|\bIsInRole\b|\bUser\.Identity\b|\bRequest(?:\.\w+)?\s*\(|kengen|権限|\bauth|admin|\brole|\blevel|kanri|管理|user_?type|yakushoku|shokui/i;
+    function vbConditions(text) {
+      const points = [{ pos: 0, stack: [] }]; // stack of {cond, perm} after pos
+      const lines = []; // single-line If: {start, end, cond}
+      let stack = [];
+      const set = (pos, next) => { stack = next; points.push({ pos, stack }); };
+      const statements = (line) => {
+        const out = [];
+        let cur = '', q = false, at = 0;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') q = !q;
+          if (!q && ch === "'") break; // comment
+          if (!q && ch === ':') { out.push([cur, at]); cur = ''; at = i + 1; } else cur += ch;
+        }
+        out.push([cur, at]);
+        return out;
+      };
+      const clip = (c) => { c = c.replace(/\s+/g, ' ').trim(); return c.length > 80 ? c.slice(0, 77) + '…' : c; };
+      for (const m of text.matchAll(/<%(?!=|@)([\s\S]*?)%>/g)) {
+        let off = m.index + 2;
+        for (const line of m[1].split('\n')) {
+          for (const [st, at] of statements(line)) {
+            const pos = off + at;
+            let r;
+            if ((r = st.match(/^\s*If\s+(.+?)\s+Then\s*(.*)$/i))) {
+              const c = { cond: clip(r[1]), perm: PERM_COND.test(r[1]) && !/\.(?:EOF|BOF)\b/i.test(r[1]) };
+              if (r[2].trim()) lines.push({ start: pos, end: off + line.length, ...c });
+              else set(pos, [...stack, c]);
+            } else if ((r = st.match(/^\s*ElseIf\s+(.+?)\s+Then\b/i)) && stack.length) {
+              set(pos, [...stack.slice(0, -1), { cond: clip(r[1]), perm: PERM_COND.test(r[1]) && !/\.(?:EOF|BOF)\b/i.test(r[1]) }]);
+            } else if (/^\s*Else\s*$/i.test(st) && stack.length) {
+              const top = stack[stack.length - 1];
+              set(pos, [...stack.slice(0, -1), { cond: 'Not (' + top.cond + ')', perm: top.perm }]);
+            } else if (/^\s*End\s+If\b/i.test(st) && stack.length) {
+              set(pos, stack.slice(0, -1));
+            }
+          }
+          off += line.length + 1;
+        }
+      }
+      return (pos) => {
+        let st = [];
+        for (const p of points) { if (p.pos > pos) break; st = p.stack; }
+        const all = [...st, ...lines.filter((l) => l.start <= pos && pos <= l.end)];
+        return all.filter((c) => c.perm).map((c) => c.cond);
+      };
+    }
+    // C# code-behind: if (cond) { ... } / if (cond) stmt; / else
+    function csConditions(code) {
+      const points = [{ pos: 0, stack: [] }];
+      const ranges = [];
+      let stack = [], lastIf = null, pendingElse = null;
+      const set = (pos, next) => { stack = next; points.push({ pos, stack }); };
+      const perm = (c) => PERM_COND.test(c);
+      const clip = (c) => { c = c.replace(/\s+/g, ' ').trim(); return c.length > 80 ? c.slice(0, 77) + '…' : c; };
+      const skipWs = (i) => { while (i < code.length && /\s/.test(code[i])) i++; return i; };
+      const stmtEnd = (i) => { let d = 0; for (; i < code.length; i++) { const ch = code[i]; if (ch === '"') { i++; while (i < code.length && code[i] !== '"') { if (code[i] === '\\') i++; i++; } } else if (ch === '(' || ch === '{') d++; else if (ch === ')' || ch === '}') d--; else if (ch === ';' && d <= 0) return i; } return code.length; };
+      const open = (i, c) => {
+        const j = skipWs(i);
+        if (code[j] === '{') { set(j, [...stack, c]); return j + 1; }
+        ranges.push({ start: j, end: stmtEnd(j), ...c });
+        return j;
+      };
+      for (let i = 0; i < code.length; i++) {
+        const ch = code[i];
+        if (ch === '"') { i++; while (i < code.length && code[i] !== '"') { if (code[i] === '\\') i++; i++; } continue; }
+        if (ch === '/' && code[i + 1] === '/') { i = code.indexOf('\n', i); if (i < 0) break; continue; }
+        if (ch === '/' && code[i + 1] === '*') { i = code.indexOf('*/', i); if (i < 0) break; i++; continue; }
+        if (/[A-Za-z_]/.test(ch) && !/[\w.]/.test(code[i - 1] || '')) {
+          const w = code.slice(i).match(/^[A-Za-z_]\w*/)[0];
+          if (w === 'if') {
+            let j = skipWs(i + 2);
+            if (code[j] !== '(') { i += 1; continue; }
+            let d = 0, k = j;
+            for (; k < code.length; k++) { if (code[k] === '(') d++; else if (code[k] === ')' && --d === 0) break; }
+            const raw = code.slice(j + 1, k);
+            const c = { cond: clip(raw), perm: perm(raw) };
+            lastIf = c;
+            i = open(k + 1, { ...c, isIf: true }) - 1;
+            continue;
+          }
+          if (w === 'else' && lastIf) {
+            const j = skipWs(i + 4);
+            if (code.slice(j, j + 2) === 'if' && !/\w/.test(code[j + 2] || '')) { i = j - 1; continue; }
+            const c = { cond: 'Not (' + lastIf.cond + ')', perm: lastIf.perm };
+            i = open(i + 4, c) - 1;
+            continue;
+          }
+          i += w.length - 1;
+          continue;
+        }
+        if (ch === '{') set(i, [...stack, null]);
+        else if (ch === '}' && stack.length) { const top = stack[stack.length - 1]; if (top && top.isIf) lastIf = top; set(i, stack.slice(0, -1)); }
+      }
+      return (pos) => {
+        let st = [];
+        for (const p of points) { if (p.pos > pos) break; st = p.stack; }
+        return [...st.filter(Boolean), ...ranges.filter((r) => r.start <= pos && pos <= r.end)].filter((c) => c.perm).map((c) => c.cond);
+      };
+    }
+    // Where a page names its target, the conditions there; null when one place has none
+    // A place naming another page of the same file name ("Products/List.aspx" for "Orders/List.aspx") is skipped.
+    function placesConds(texts, to, fromPath) {
+      const name = basename(to.file).toLowerCase();
+      const sets = new Set();
+      let seen = 0;
+      for (const { low, at } of texts) {
+        for (let i = low.indexOf(name); i >= 0; i = low.indexOf(name, i + 1)) {
+          if (/[\w-]/.test(low[i - 1] || '')) continue;
+          let b = i;
+          while (b > 0 && /[\w~./\\%-]/.test(low[b - 1])) b--;
+          const other = b < i && resolveAny(low.slice(b, i + name.length), fromPath);
+          if (other && other.key !== to.key) continue;
+          seen++;
+          const conds = at(i);
+          if (!conds.length) return null;
+          sets.add(conds.join(' And '));
+        }
+      }
+      return seen && sets.size <= 2 ? [...sets] : null;
+    }
+    {
+      const condMemo = new Map();
+      for (const e of edges.values()) {
+        const from = screens.get(e.from), to = screens.get(e.to);
+        if (!from || from.kind !== 'aspx' || !to || !to.file) continue;
+        const f = byLower.get(from.file.toLowerCase());
+        const pt = f && pageText.get(f.path);
+        if (!pt) continue;
+        if (!condMemo.has(f.path)) {
+          const cb = pt.cb ? pt.cb.text : '';
+          const cbAt = !cb ? () => [] : /\.vb$/i.test(pt.cb.path) ? ((at) => (i) => at(i + 2))(vbConditions('<%' + cb + '%>')) : csConditions(cb);
+          // a control in the markup shown only when ID.Visible = <permission check> in the code-behind
+          const markAt = (i) => {
+            const lt = f.text.lastIndexOf('<', i);
+            const gt = f.text.indexOf('>', lt);
+            const id = lt >= 0 && gt >= i ? attr(f.text.slice(lt, gt + 1), 'ID') : null;
+            const v = id && cb.match(new RegExp('\\b' + id + '\\.Visible\\s*=\\s*([^;\\n]+)'));
+            return v && PERM_COND.test(v[1]) ? [v[1].trim().replace(/\s+/g, ' ')] : [];
+          };
+          condMemo.set(f.path, [{ low: f.text.toLowerCase(), at: markAt }, { low: cb.toLowerCase(), at: cbAt }]);
+        }
+        const c = placesConds(condMemo.get(f.path), to, f.path);
+        if (c) e.cond = c;
+      }
+    }
+    {
+      const condMemo = new Map();
+      for (const e of edges.values()) {
+        const from = screens.get(e.from), to = screens.get(e.to);
+        if (!from || from.kind !== 'asp' || !to || !to.file) continue;
+        const f = byLower.get(from.file.toLowerCase());
+        if (!f) continue;
+        if (!condMemo.has(f.path)) condMemo.set(f.path, { at: vbConditions(f.text), low: f.text.toLowerCase() });
+        const c = placesConds([condMemo.get(f.path)], to, f.path);
+        if (c) e.cond = c;
+      }
+    }
     // Menus read from a database: ret = ret & "<a href=" & dt_path, where dt_path is a DB value. Which item
     // opens which page is not in the code, so nothing is drawn; such pages are only listed in the load log.
     const dbMenus = [];
