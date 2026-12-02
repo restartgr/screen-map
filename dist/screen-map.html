@@ -68,6 +68,9 @@ tr.off td { background: var(--off); color: var(--muted); }
 .focus-screen strong { font-size: 17px; }
 .edit-toggle { margin-left: auto; }
 .relation-card { padding: 10px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 9px; background: #fff; overflow-wrap: anywhere; }
+.relation-card.outside { border-style: dashed; }
+.outside-links { margin-top: 12px; padding-top: 8px; border-top: 1px dashed #ccc; }
+.tag-outside { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 8px; background: #eee; color: #555; }
 .relation-name { display: block; width: 100%; text-align: left; font-weight: 600; border: 0; padding: 0; color: var(--accent); }
 .relation-op { margin-top: 6px; color: var(--muted); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .relation-op .op { flex: 1 1 150px; min-width: 100px; }
@@ -1455,6 +1458,56 @@ const SMCore = (() => {
       }
       s.includes = incs.map((i) => i.path);
     }
+    // Links to sites outside the project: only full URLs written in the page itself (http://host/...),
+    // whose path is no file of the project. Shown on the page as "outside the project", never as screens.
+    const EXT_ATTR = { a: ['href'], area: ['href'], form: ['action'], frame: ['src'], iframe: ['src'] };
+    const EXT_NAV = /(?:location(?:\.href)?\s*=|location\.(?:replace|assign)\s*\(|\bopen\s*\(|\.action\s*=|\.navigate\s*\(|Response\.Redirect\s*\(?)\s*['"](https?:\/\/[^'"\s<>]+)/gi;
+    const extUrl = (raw) => {
+      const m = raw.match(/^https?:\/\/[^\s"'<>\\]+/i);
+      if (!m) return null;
+      const url = m[0].split('\u0000')[0].replace(/[?#].*$/, '').replace(/[.,;)]+$/, '');
+      return /^https?:\/\/[\w.-]+\.[\w-]+/i.test(url) || /^https?:\/\/localhost\b/i.test(url) ? url : null;
+    };
+    function externalLinks(path, markups, codes) {
+      const found = new Map(); // url -> triggers
+      const add = (raw, trig) => {
+        const url = extUrl(raw);
+        if (!url || resolvePath(url, path)) return;
+        if (!found.has(url)) found.set(url, []);
+        const list = found.get(url);
+        if (!list.some((x) => trigKey(x) === trigKey(trig))) list.push(trig);
+      };
+      for (const mk of markups) {
+        for (const m of allMatches(TAG_RE, mk)) {
+          const tn = m[1].toLowerCase();
+          const urls = [];
+          for (const a of EXT_ATTR[tn] || []) { const v = attr(m[2], a); if (v) urls.push(v.trim()); }
+          for (const a of ['onclick', 'ondblclick', 'onchange']) {
+            const v = attr(m[2], a);
+            if (v) urls.push(...allMatches(/https?:\/\/[^'"\s<>]+/gi, v).map((x) => x[0]));
+          }
+          if (urls.length) { const trig = tagTrigger(m, mk); for (const u of urls) add(u, trig); }
+        }
+        for (const js of inlineScripts(mk)) for (const m of allMatches(EXT_NAV, js)) add(m[1], other);
+      }
+      for (const c of codes) for (const m of allMatches(EXT_NAV, c)) add(m[1], other);
+      return [...found].map(([url, triggers]) => {
+        if (triggers.some((t) => t.type !== 'other')) triggers = triggers.filter((t) => t.type !== 'other');
+        return { url, triggers };
+      }).sort((a, b) => a.url.localeCompare(b.url));
+    }
+    for (const s of screens.values()) {
+      const f = s.file && byLower.get(s.file.toLowerCase());
+      if (!f) continue;
+      if (s.kind === 'asp' && f.asp) {
+        const written = f.asp.code.replace(/""/g, '"');
+        const own = scriptFiles(f).filter((js) => (jsUsers.get(js.path) || 0) <= 2).map((js) => js.code);
+        s.external = externalLinks(f.path, [f.asp.markup, written], [f.asp.code, ...own]);
+      } else if (s.kind === 'aspx') {
+        const pt = pageText.get(f.path);
+        s.external = externalLinks(f.path, [f.text], [pt && pt.cb ? pt.cb.text : '']);
+      }
+    }
     // Menus read from a database: ret = ret & "<a href=" & dt_path, where dt_path is a DB value. Which item
     // opens which page is not in the code, so nothing is drawn; such pages are only listed in the load log.
     const dbMenus = [];
@@ -1842,6 +1895,7 @@ const SMCore = (() => {
       screens: screenList.map((s) => ({
         key: s.key, id: s.id, name: s.name, program: s.program, file: s.file, kind: s.kind, module: s.module,
         entry: s.entry, base: s.base, titleFound: s.titleFound, include: s.include, desc: '',
+        ...(s.external && s.external.length ? { external: s.external } : {}),
       })),
       edges: [...edges.values()],
       masters,
@@ -1880,7 +1934,7 @@ const SMReport = (() => {
       master: '共通メニュー（マスターページ）', masterNote: (n) => `このマスターページを使う画面（${n} 画面）からは、すべて以下の画面へ遷移できます。`,
       masterLabel: (i) => `共通メニュー${i}`,
       treeNote: '起点画面から、遷移できる画面を階層で表しています。「操作 → 画面」は、その操作で次の画面へ進むことを表します。同じ画面が二度目に出る場合は「（↑ 既出）」として展開しません。',
-      seen: '（↑ 既出）', toModule: (m) => `（→ ${m}）`, noLink: '遷移なし',
+      seen: '（↑ 既出）', toModule: (m) => `（→ ${m}）`, noLink: '遷移なし', outside: 'プロジェクト外', outsideTitle: 'プロジェクト外へのリンク', aiOutside: 'プロジェクト外へのリンク（ページに URL を直接記載。図には入れない）',
       noIn: 'どこからも遷移してこない画面（起点を除く）', noInNote: '廃止画面、外部から直接開く画面、または自動で検出できなかった遷移の可能性があります。',
       noTitle: '画面名を自動で取得できなかった画面（プログラム名で仮表示）',
       aiTitle: 'AI に渡す画面遷移図の資料', aiPages: '画面', aiEdges: '画面から画面への直接遷移', aiExtra: '補足（図には入れない）',
@@ -1917,7 +1971,7 @@ const SMReport = (() => {
       master: '公共菜单（母版页）', masterNote: (n) => `使用这个母版页的画面（${n} 个）都可以跳转到以下画面。`,
       masterLabel: (i) => `公共菜单${i}`,
       treeNote: '从起点画面出发，按层级列出可以跳转到的画面。「操作 → 画面」表示通过这个操作进入下一个画面。同一个画面第二次出现时标记「（↑ 已出现）」，不再展开。',
-      seen: '（↑ 已出现）', toModule: (m) => `（→ ${m}）`, noLink: '没有跳转',
+      seen: '（↑ 已出现）', toModule: (m) => `（→ ${m}）`, noLink: '没有跳转', outside: '项目外', outsideTitle: '项目外链接', aiOutside: '指向项目外的链接（页面里直接写死的 URL，不要画进图）',
       noIn: '没有任何画面跳进来的画面（起点除外）', noInNote: '可能是废弃画面、从外部直接打开的画面，或者自动识别漏掉了跳转。',
       noTitle: '没能自动取到画面名的画面（暂用程序名）',
       aiTitle: '给 AI 的页面跳转图资料', aiPages: '页面', aiEdges: '页面之间的直接跳转', aiExtra: '补充信息（不要画进图）',
@@ -1982,6 +2036,9 @@ const SMReport = (() => {
     const icons = [...new Set((e.triggers || []).map((tr) => OP_ICONS[tr.type] || OP_ICONS.other))];
     return (icons.length ? icons.join('') : '↗') + ' ' + opText(e, lang, anon);
   }
+
+  // A link to a site outside the project: "URL（項目外）", only the tag when anonymized
+  const extLabel = (o, lang, anon) => (anon ? '' : o.url + ' ') + `[${T[lang].outside}]`;
 
   // Text tree for one module.
   // Each screen is expanded once, under the parent that reaches it first in breadth-first
@@ -2054,6 +2111,16 @@ const SMReport = (() => {
       if (lines.length) lines.push('');
       lines.push(`[${t.noLink}] ` + isolated.map((s) => label(s, anon)).join(' / '));
     }
+    // Links out of the project, kept apart from the screen transitions
+    const ext = mine.filter((s) => s.external?.length);
+    if (ext.length) {
+      if (lines.length) lines.push('');
+      lines.push(`[${t.outsideTitle}]`);
+      for (const s of ext) {
+        lines.push(label(s, anon));
+        s.external.forEach((o, i) => lines.push((i === s.external.length - 1 ? '└─ ' : '├─ ') + opDisplay(o, lang, anon) + ' → ' + extLabel(o, lang, anon)));
+      }
+    }
     return lines;
   }
 
@@ -2084,6 +2151,14 @@ const SMReport = (() => {
       L.push('', `## ${t.aiExtra}`, '');
       L.push(...v.screens.filter((s) => (withDesc && s.desc) || guess).map((s) =>
         `- ${s.id}: ${[guess ? s.program : '', withDesc ? s.desc : ''].filter(Boolean).join(' / ')}`));
+    }
+    const ext = v.screens.filter((s) => s.external && s.external.length);
+    if (ext.length) {
+      L.push('', `## ${t.aiOutside}`, '');
+      for (const s of ext) {
+        if (anon) L.push(`- ${s.id} → [${t.outside}] ×${s.external.length}`);
+        else for (const o of s.external) L.push(`- ${s.id} → ${extLabel(o, lang, anon)}`);
+      }
     }
     if (guess && !anon) L.push(...t.guess);
     L.push('');
@@ -2158,7 +2233,7 @@ const SMUI = (() => {
       scrHint: '画面名は自由に直せます。「起点」はツリーの一番上に来る画面（ログイン・メニューなど）です。',
       to: 'ここから行ける画面', opPh: '操作（例：ボタン「登録」）', from: 'ここに来る画面', add: '追加', remove: '削除',
       addPh: '遷移先を選んで追加…', none: 'なし', pickLeft: '左の一覧から画面を選んでください。',
-      viaMaster: () => '共通メニューからも行けます', manual: '手動',
+      viaMaster: () => '共通メニューからも行けます', manual: '手動', outside: 'プロジェクト外', outsideTitle: 'プロジェクト外へのリンク（ページに URL を直接記載）',
       treeHint: '起点画面から遷移できる画面を階層で表示しています。',
       exportHint: 'AI に渡すのは画面名と直接の遷移だけ。ボタンやリンク、共通メニューは図のノードや大量の線になりません。',
       outLang: '出力の言語', guess: 'AI に業務グループと画面の役割も推測させる', guessHint: '名前を ID に置き換えている場合は使えません（名前がないと推測できないため）。', anon: '名前を ID に置き換える（機密保護）', withDesc: '説明欄も出力する',
@@ -2209,7 +2284,7 @@ const SMUI = (() => {
       scrHint: '画面名可以随意修改。「起点」是树状图最上层的画面（登录、菜单等）。',
       to: '从这里可以去', opPh: '操作（例：按钮「登录」）', from: '从这些页面进入', add: '添加', remove: '删除',
       addPh: '选择要添加的跳转目标…', none: '无', pickLeft: '请在左边列表里选择画面。',
-      viaMaster: () => '也可以从公共菜单进入', manual: '手动',
+      viaMaster: () => '也可以从公共菜单进入', manual: '手动', outside: '项目外', outsideTitle: '项目外链接（页面里直接写死的 URL）',
       treeHint: '从起点画面出发，按层级显示能跳转到的画面。',
       exportHint: '给 AI 的内容只保留页面名称和直接跳转。按钮、链接和公共菜单不会变成图里的节点或满屏连线。',
       outLang: '导出语言', guess: '让 AI 顺便推测业务分组和画面作用', guessHint: '名称换成 ID 时不可用（没有名称就无法推测）。', anon: '把名称换成 ID（保护机密）', withDesc: '附上页面说明',
@@ -2667,12 +2742,16 @@ const SMUI = (() => {
             oninput: (ev) => { o.e.op = ev.target.value; touch(); } }) : (SMReport.opText(o.e, lang) || x.manual)),
         editing ? h('div', { class: 'relation-actions' },
           h('button', { class: 'x', title: x.remove, onclick: () => { S.edges = S.edges.filter((e) => e !== o.e); touch(); fillList(); fillDetail(); } }, '×')) : null)) : [h('p', { class: 'muted' }, x.none)];
+      const extCards = (s.external || []).map((o) => h('div', { class: 'relation-card outside' },
+        h('div', { class: 'relation-name' }, h('span', { class: 'tag-outside' }, x.outside), ' ', o.url),
+        h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o)), ' ', SMReport.opText(o, lang) || x.manual)));
       detail.replaceChildren(...[
         h('div', { class: 'focus-screen' }, h('span', { class: 'id' }, s.id), h('strong', {}, s.name),
           h('button', { class: 'edit-toggle', onclick: () => { editing = !editing; fillDetail(); } }, editing ? x.doneEdit : x.editLinks)),
         h('div', { class: 'relation-grid' },
           h('section', {}, h('h4', {}, x.from), ...sourceCards),
           h('section', {}, h('h4', {}, x.to), ...targetCards)),
+        extCards.length ? h('section', { class: 'outside-links' }, h('h4', {}, x.outsideTitle), ...extCards) : null,
         masters.length ? h('p', { class: 'hint' }, '☰ ' + x.viaMaster()) : null,
         editing ? h('div', { class: 'row' }, sel, h('button', { onclick: () => {
           if (!sel.value) return;

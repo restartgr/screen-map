@@ -322,3 +322,36 @@ End Function
   }
   console.log('classic ASP variable checks passed');
 }
+
+// Links to sites outside the project: only full URLs written in the page, tagged, never screens
+{
+  const files = [
+    { path: 'W/app/menu.asp', text: `<html><title>メニュー</title><body>
+<a href="http://www.google.co.jp/search?q=1">検索</a>
+<a href="http://intra.example.local/app/list.asp">一覧</a>
+<input type="button" value="マニュアル" onclick="window.open('https://manual.example.com/doc.pdf')">
+<form action="https://pay.example.com/checkout"><input type="submit" value="支払う"></form>
+<script src="https://cdn.example.com/jquery.js"></script><img src="http://img.example.com/a.png">
+<% Response.Redirect "http://sso.example.com/login" %>
+<% Response.Write "<a href='http://help.example.com/'>ヘルプ</a>" %>
+<a href="missing.asp">gone</a>
+</body></html>` },
+    { path: 'W/app/list.asp', text: '<html><title>一覧</title></html>' },
+  ];
+  const r = core.analyze(files);
+  const menu = r.screens.find((s) => s.file.endsWith('menu.asp'));
+  assert.equal(r.screens.length, 2, 'outside links are not screens');
+  assert.ok(r.edges.some((e) => e.from === menu.key && e.to.endsWith('list.asp')), 'full URL to a project page stays a transition');
+  assert.deepEqual(menu.external.map((o) => [o.url, o.triggers[0].type, o.triggers[0].label]), [
+    ['http://help.example.com/', 'link', 'ヘルプ'],
+    ['http://sso.example.com/login', 'other', ''],
+    ['http://www.google.co.jp/search', 'link', '検索'],
+    ['https://manual.example.com/doc.pdf', 'button', 'マニュアル'],
+    ['https://pay.example.com/checkout', 'button', '支払う'],
+  ], 'script src / img / relative missing pages are left out');
+  const st = { rootName: 'W', ...r };
+  assert.ok(report.trees(st, 'zh')[0].lines.some((l) => l.includes('http://help.example.com/ [项目外]')));
+  assert.match(report.toMarkdown(st, { lang: 'ja', anon: true }), /→ \[プロジェクト外\] ×5/);
+  assert.ok(!report.toMarkdown(st, { lang: 'ja', anon: true }).includes('example.com'), 'anonymized document hides URLs');
+  console.log('outside-the-project link checks passed');
+}

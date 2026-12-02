@@ -21,7 +21,7 @@ const SMReport = (() => {
       master: '共通メニュー（マスターページ）', masterNote: (n) => `このマスターページを使う画面（${n} 画面）からは、すべて以下の画面へ遷移できます。`,
       masterLabel: (i) => `共通メニュー${i}`,
       treeNote: '起点画面から、遷移できる画面を階層で表しています。「操作 → 画面」は、その操作で次の画面へ進むことを表します。同じ画面が二度目に出る場合は「（↑ 既出）」として展開しません。',
-      seen: '（↑ 既出）', toModule: (m) => `（→ ${m}）`, noLink: '遷移なし',
+      seen: '（↑ 既出）', toModule: (m) => `（→ ${m}）`, noLink: '遷移なし', outside: 'プロジェクト外', outsideTitle: 'プロジェクト外へのリンク', aiOutside: 'プロジェクト外へのリンク（ページに URL を直接記載。図には入れない）',
       noIn: 'どこからも遷移してこない画面（起点を除く）', noInNote: '廃止画面、外部から直接開く画面、または自動で検出できなかった遷移の可能性があります。',
       noTitle: '画面名を自動で取得できなかった画面（プログラム名で仮表示）',
       aiTitle: 'AI に渡す画面遷移図の資料', aiPages: '画面', aiEdges: '画面から画面への直接遷移', aiExtra: '補足（図には入れない）',
@@ -58,7 +58,7 @@ const SMReport = (() => {
       master: '公共菜单（母版页）', masterNote: (n) => `使用这个母版页的画面（${n} 个）都可以跳转到以下画面。`,
       masterLabel: (i) => `公共菜单${i}`,
       treeNote: '从起点画面出发，按层级列出可以跳转到的画面。「操作 → 画面」表示通过这个操作进入下一个画面。同一个画面第二次出现时标记「（↑ 已出现）」，不再展开。',
-      seen: '（↑ 已出现）', toModule: (m) => `（→ ${m}）`, noLink: '没有跳转',
+      seen: '（↑ 已出现）', toModule: (m) => `（→ ${m}）`, noLink: '没有跳转', outside: '项目外', outsideTitle: '项目外链接', aiOutside: '指向项目外的链接（页面里直接写死的 URL，不要画进图）',
       noIn: '没有任何画面跳进来的画面（起点除外）', noInNote: '可能是废弃画面、从外部直接打开的画面，或者自动识别漏掉了跳转。',
       noTitle: '没能自动取到画面名的画面（暂用程序名）',
       aiTitle: '给 AI 的页面跳转图资料', aiPages: '页面', aiEdges: '页面之间的直接跳转', aiExtra: '补充信息（不要画进图）',
@@ -123,6 +123,9 @@ const SMReport = (() => {
     const icons = [...new Set((e.triggers || []).map((tr) => OP_ICONS[tr.type] || OP_ICONS.other))];
     return (icons.length ? icons.join('') : '↗') + ' ' + opText(e, lang, anon);
   }
+
+  // A link to a site outside the project: "URL（項目外）", only the tag when anonymized
+  const extLabel = (o, lang, anon) => (anon ? '' : o.url + ' ') + `[${T[lang].outside}]`;
 
   // Text tree for one module.
   // Each screen is expanded once, under the parent that reaches it first in breadth-first
@@ -195,6 +198,16 @@ const SMReport = (() => {
       if (lines.length) lines.push('');
       lines.push(`[${t.noLink}] ` + isolated.map((s) => label(s, anon)).join(' / '));
     }
+    // Links out of the project, kept apart from the screen transitions
+    const ext = mine.filter((s) => s.external?.length);
+    if (ext.length) {
+      if (lines.length) lines.push('');
+      lines.push(`[${t.outsideTitle}]`);
+      for (const s of ext) {
+        lines.push(label(s, anon));
+        s.external.forEach((o, i) => lines.push((i === s.external.length - 1 ? '└─ ' : '├─ ') + opDisplay(o, lang, anon) + ' → ' + extLabel(o, lang, anon)));
+      }
+    }
     return lines;
   }
 
@@ -225,6 +238,14 @@ const SMReport = (() => {
       L.push('', `## ${t.aiExtra}`, '');
       L.push(...v.screens.filter((s) => (withDesc && s.desc) || guess).map((s) =>
         `- ${s.id}: ${[guess ? s.program : '', withDesc ? s.desc : ''].filter(Boolean).join(' / ')}`));
+    }
+    const ext = v.screens.filter((s) => s.external && s.external.length);
+    if (ext.length) {
+      L.push('', `## ${t.aiOutside}`, '');
+      for (const s of ext) {
+        if (anon) L.push(`- ${s.id} → [${t.outside}] ×${s.external.length}`);
+        else for (const o of s.external) L.push(`- ${s.id} → ${extLabel(o, lang, anon)}`);
+      }
     }
     if (guess && !anon) L.push(...t.guess);
     L.push('');
