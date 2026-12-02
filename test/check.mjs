@@ -283,14 +283,10 @@ End Function
   assert.ok(r.screens.some((s) => s.key === key('bp/forcast.asp')) && r.screens.some((s) => s.key === key('bp/bp.asp')), 'pages writing HTML from Subs are screens');
   assert.ok(!r.screens.some((s) => s.file.endsWith('CommonFunc.asp')), 'function-only file is not a screen');
   assert.deepEqual(trig('bp/bp.asp', 'bp/forcast.asp'), [{ type: 'button', label: '消化表' }], 'RW helper writes the button');
-  assert.deepEqual(trig('workflow/wf_menu2.asp', 'yoyaku/shin_yoyaku_all.asp'), [{ type: 'dbmenu', label: '' }], 'DB menu, estimated');
-  assert.deepEqual(trig('workflow/wf_menu2.asp', 'register/keiyakusho.asp'), [{ type: 'dbmenu', label: '' }]);
-  assert.equal(trig('workflow/wf_menu2.asp', 'register/linked.asp'), undefined, 'a page with a known parent is not guessed');
-  assert.equal(trig('workflow/wf_menu2.asp', 'bp/forcast.asp'), undefined, 'a page whose name is written somewhere is not guessed');
-  assert.ok(r.diag.dbMenus.some((l) => l.startsWith('D/ampd/workflow/wf_menu2.asp')));
-  const e = r.edges.find((x) => x.to === key('register/keiyakusho.asp'));
-  assert.match(report.opText(e, 'ja'), /DBに登録された項目・推定/);
-  assert.match(report.opText(e, 'zh'), /数据库中登记的项目·推测/);
+  assert.equal(trig('workflow/wf_menu2.asp', 'yoyaku/shin_yoyaku_all.asp'), undefined, 'DB menu items are not guessed');
+  assert.equal(trig('workflow/wf_menu2.asp', 'register/keiyakusho.asp'), undefined);
+  assert.ok(!r.edges.some((e) => e.triggers.some((t) => t.type === 'dbmenu')), 'no DB menu edges');
+  assert.ok(r.diag.dbMenus.includes('D/ampd/workflow/wf_menu2.asp'), 'DB menu page still listed in the load log');
   console.log('classic ASP DB menu checks passed');
 }
 

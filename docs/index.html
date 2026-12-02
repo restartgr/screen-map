@@ -67,7 +67,6 @@ tr.off td { background: var(--off); color: var(--muted); }
 .focus-screen { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; padding: 12px 16px; border: 1px solid #b8caf4; border-radius: 9px; background: var(--accent-soft); }
 .focus-screen strong { font-size: 17px; }
 .edit-toggle { margin-left: auto; }
-.relation-card.guess { border-style: dashed; background: #fafafa; }
 .relation-card { padding: 10px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 9px; background: #fff; overflow-wrap: anywhere; }
 .relation-name { display: block; width: 100%; text-align: left; font-weight: 600; border: 0; padding: 0; color: var(--accent); }
 .relation-op { margin-top: 6px; color: var(--muted); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
@@ -1455,8 +1454,7 @@ const SMCore = (() => {
       s.includes = incs.map((i) => i.path);
     }
     // Menus read from a database: ret = ret & "<a href=" & dt_path, where dt_path is a DB value. Which item
-    // opens which page is not in the code, so a page whose file name is written nowhere is shown as
-    // "from the DB menu (estimated)" under such a menu page of its application.
+    // opens which page is not in the code, so nothing is drawn; such pages are only listed in the load log.
     const dbMenus = [];
     for (const s of aspScreens) {
       const f = byLower.get(s.file.toLowerCase());
@@ -1466,22 +1464,6 @@ const SMCore = (() => {
       const pageVar = (v) => new RegExp('\\b' + v + '\\s*=\\s*"[^"\\n]*\\.aspx?\\b', 'i').test(f.asp.code);
       const db = all.some((x) => /\.(?:MoveNext|EOF)\b|\bRecordset\b|\.Fields\b|\bObjRS\s*\(/i.test(x.asp ? x.asp.code : x.text));
       if (db && vars.some((v) => !pageVar(v))) dbMenus.push(s);
-    }
-    if (dbMenus.length) {
-      const hasIn = new Set([...edges.values()].map((e) => e.to));
-      const lowTexts = files.map((g) => [g.path, g.text.toLowerCase()]);
-      const written = (name, self) => lowTexts.some(([p, t]) => {
-        if (p === self) return false;
-        for (let i = t.indexOf(name); i >= 0; i = t.indexOf(name, i + 1)) if (!/[\w-]/.test(t[i - 1] || '')) return true;
-        return false;
-      });
-      for (const s of aspScreens) {
-        if (s.entry || hasIn.has(s.key) || dbMenus.includes(s)) continue;
-        if (written(basename(s.file).toLowerCase(), s.file)) continue;
-        let from = dbMenus.filter((m) => m.module === s.module);
-        if (!from.length && dbMenus.length <= 2) from = dbMenus;
-        for (const m of from) addEdge(m.key, s.key, [{ type: 'dbmenu', label: '' }]);
-      }
     }
     tidy();
 
@@ -1790,7 +1772,7 @@ const SMCore = (() => {
         pages, orphans, edges: edgeLines, fallback: { ...via },
         unresolvedAt,
         handlers: handlerLines,
-        dbMenus: dbMenus.map((m) => `${m.file}  -> ${[...edges.values()].filter((e) => e.from === m.key && e.triggers.some((t) => t.type === 'dbmenu')).length} pages whose file name is written nowhere (estimated)`),
+        dbMenus: dbMenus.map((m) => m.file),
         runtimeNav: dyn.lines,
         runtimeNavKinds: dyn.kinds,
         badRefs: note.badRefs.slice(0, 400).map(refLine),
@@ -1889,7 +1871,7 @@ const SMReport = (() => {
       cId: 'ID', cMod: 'モジュール名', cKind: '種類', cLang: '言語', cCount: '画面数', cDesc: '説明',
       cUser: '利用する側', cUsed: '利用される側', cScreen: '画面', cName: '画面名', cProg: 'プログラム名',
       cEntry: '起点', cTo: '遷移先', cOp: '操作', none: 'なし',
-      ops: { button: 'ボタン', link: 'リンク', menu: 'メニュー', dbmenu: 'メニュー（DBに登録された項目・推定）', list: '一覧の行を選択', key: 'キー', load: '画面を開くと自動で', other: '処理の中で' },
+      ops: { button: 'ボタン', link: 'リンク', menu: 'メニュー', list: '一覧の行を選択', key: 'キー', load: '画面を開くと自動で', other: '処理の中で' },
       q: (s) => `「${s}」`, keyLabel: (k) => `${k} キー`,
       kinds: { web: 'Web（ASP.NET）', asp: 'Web（クラシック ASP）', winapp: 'Windows アプリ', library: 'クラスライブラリ', console: 'コンソール', other: 'その他' },
       master: '共通メニュー（マスターページ）', masterNote: (n) => `このマスターページを使う画面（${n} 画面）からは、すべて以下の画面へ遷移できます。`,
@@ -1926,7 +1908,7 @@ const SMReport = (() => {
       cId: 'ID', cMod: '模块名', cKind: '种类', cLang: '语言', cCount: '画面数', cDesc: '说明',
       cUser: '依赖方', cUsed: '被依赖方', cScreen: '画面', cName: '画面名', cProg: '程序名',
       cEntry: '起点', cTo: '可以跳转到', cOp: '操作', none: '无',
-      ops: { button: '按钮', link: '链接', menu: '菜单', dbmenu: '菜单（数据库中登记的项目·推测）', list: '选择列表中的一行', key: '按键', load: '打开画面时自动', other: '处理过程中' },
+      ops: { button: '按钮', link: '链接', menu: '菜单', list: '选择列表中的一行', key: '按键', load: '打开画面时自动', other: '处理过程中' },
       q: (s) => `「${s}」`, keyLabel: (k) => `${k} 键`,
       kinds: { web: 'Web（ASP.NET）', asp: 'Web（经典 ASP）', winapp: 'Windows 程序', library: '类库', console: '控制台', other: '其他' },
       master: '公共菜单（母版页）', masterNote: (n) => `使用这个母版页的画面（${n} 个）都可以跳转到以下画面。`,
@@ -1991,7 +1973,7 @@ const SMReport = (() => {
     const list = (e.triggers || []).map((tr) => trigText(tr, lang, anon)).filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
     return list.join('／');
   }
-  const OP_ICONS = { button: '▣', link: '🔗', menu: '☰', dbmenu: '☰?', list: '▤', key: '⌨', load: '⟳', other: '↗' };
+  const OP_ICONS = { button: '▣', link: '🔗', menu: '☰', list: '▤', key: '⌨', load: '⟳', other: '↗' };
   function opDisplay(e, lang, anon = false) {
     if (!e) return '';
     const icons = [...new Set((e.triggers || []).map((tr) => OP_ICONS[tr.type] || OP_ICONS.other))];
@@ -2467,7 +2449,7 @@ const SMUI = (() => {
           : 'Original source lines were left out ("include code lines" was unticked).',
         `fallback  : ${JSON.stringify(res.diag.fallback)}`,
         `run-time navigation by kind : ${JSON.stringify(res.diag.runtimeNavKinds || {})}`,
-        ...sec('menus built from a database (link target is a DB value): pages shown as reached from them', res.diag.dbMenus || []),
+        ...sec('menus built from a database (link target is a DB value, not drawn)', res.diag.dbMenus || []),
         ...sec('buttons / links calling a function that is missing or holds no page name', res.diag.handlers || []),
         ...sec('unresolved links: which page writes them, place kind, line shape', (res.diag.unresolvedAt || [])),
         ...sec('navigation with no page name on its line (URL built at run time: variable, DB value, concatenation), max 10 per file', res.diag.runtimeNav || []),
@@ -2651,7 +2633,7 @@ const SMUI = (() => {
   function renderLinks() {
     const x = t();
     let editing = false;
-    const icons = { button: '▣', link: '🔗', menu: '☰', dbmenu: '☰?', list: '▤', key: '⌨', load: '⟳', other: '↗' };
+    const icons = { button: '▣', link: '🔗', menu: '☰', list: '▤', key: '⌨', load: '⟳', other: '↗' };
     const opIcon = (e) => icons[e.triggers?.[0]?.type] || '↗';
     const list = h('div', { class: 'list' });
     const detail = h('div', { class: 'detail' });
@@ -2675,11 +2657,10 @@ const SMUI = (() => {
           return opts.length ? h('optgroup', { label: `${m.id} ${m.name}` }, opts.map((o) => h('option', { value: o.key }, scrLabel(o)))) : null;
         }));
       const go = (target) => { selected = target.key; fillList(); fillDetail(); };
-      const isGuess = (e) => e.triggers?.length && e.triggers.every((tr) => tr.type === 'dbmenu');
-      const sourceCards = ins.length ? ins.map((o) => h('div', { class: 'relation-card' + (isGuess(o.e) ? ' guess' : '') },
+      const sourceCards = ins.length ? ins.map((o) => h('div', { class: 'relation-card' },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
         h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ', SMReport.opText(o.e, lang) || x.manual))) : [h('p', { class: 'muted' }, x.none)];
-      const targetCards = outs.length ? outs.map((o) => h('div', { class: 'relation-card' + (isGuess(o.e) ? ' guess' : '') },
+      const targetCards = outs.length ? outs.map((o) => h('div', { class: 'relation-card' },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
         h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ',
           editing ? h('input', { class: 'op', value: SMReport.opText(o.e, lang), placeholder: x.opPh, title: x.opPh,

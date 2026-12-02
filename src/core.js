@@ -1335,8 +1335,7 @@ const SMCore = (() => {
       s.includes = incs.map((i) => i.path);
     }
     // Menus read from a database: ret = ret & "<a href=" & dt_path, where dt_path is a DB value. Which item
-    // opens which page is not in the code, so a page whose file name is written nowhere is shown as
-    // "from the DB menu (estimated)" under such a menu page of its application.
+    // opens which page is not in the code, so nothing is drawn; such pages are only listed in the load log.
     const dbMenus = [];
     for (const s of aspScreens) {
       const f = byLower.get(s.file.toLowerCase());
@@ -1346,22 +1345,6 @@ const SMCore = (() => {
       const pageVar = (v) => new RegExp('\\b' + v + '\\s*=\\s*"[^"\\n]*\\.aspx?\\b', 'i').test(f.asp.code);
       const db = all.some((x) => /\.(?:MoveNext|EOF)\b|\bRecordset\b|\.Fields\b|\bObjRS\s*\(/i.test(x.asp ? x.asp.code : x.text));
       if (db && vars.some((v) => !pageVar(v))) dbMenus.push(s);
-    }
-    if (dbMenus.length) {
-      const hasIn = new Set([...edges.values()].map((e) => e.to));
-      const lowTexts = files.map((g) => [g.path, g.text.toLowerCase()]);
-      const written = (name, self) => lowTexts.some(([p, t]) => {
-        if (p === self) return false;
-        for (let i = t.indexOf(name); i >= 0; i = t.indexOf(name, i + 1)) if (!/[\w-]/.test(t[i - 1] || '')) return true;
-        return false;
-      });
-      for (const s of aspScreens) {
-        if (s.entry || hasIn.has(s.key) || dbMenus.includes(s)) continue;
-        if (written(basename(s.file).toLowerCase(), s.file)) continue;
-        let from = dbMenus.filter((m) => m.module === s.module);
-        if (!from.length && dbMenus.length <= 2) from = dbMenus;
-        for (const m of from) addEdge(m.key, s.key, [{ type: 'dbmenu', label: '' }]);
-      }
     }
     tidy();
 
@@ -1670,7 +1653,7 @@ const SMCore = (() => {
         pages, orphans, edges: edgeLines, fallback: { ...via },
         unresolvedAt,
         handlers: handlerLines,
-        dbMenus: dbMenus.map((m) => `${m.file}  -> ${[...edges.values()].filter((e) => e.from === m.key && e.triggers.some((t) => t.type === 'dbmenu')).length} pages whose file name is written nowhere (estimated)`),
+        dbMenus: dbMenus.map((m) => m.file),
         runtimeNav: dyn.lines,
         runtimeNavKinds: dyn.kinds,
         badRefs: note.badRefs.slice(0, 400).map(refLine),
