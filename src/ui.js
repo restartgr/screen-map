@@ -339,6 +339,7 @@ const SMUI = (() => {
           : 'Original source lines were left out ("include code lines" was unticked).',
         `fallback  : ${JSON.stringify(res.diag.fallback)}`,
         `run-time navigation by kind : ${JSON.stringify(res.diag.runtimeNavKinds || {})}`,
+        ...sec('pages that send back a file (CSV / Excel / PDF download): not screens, links to them not drawn', res.diag.downloads || []),
         ...sec('menus built from a database (link target is a DB value, not drawn)', res.diag.dbMenus || []),
         ...sec('buttons / links calling a function that is missing or holds no page name', res.diag.handlers || []),
         ...sec('unresolved links: which page writes them, place kind, line shape', (res.diag.unresolvedAt || [])),

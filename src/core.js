@@ -992,7 +992,9 @@ const SMCore = (() => {
       s.file = f.path;
       s.title = pageTitle(f.asp.markup);
       s.heading = pageHeading(f.asp.markup);
-      screens.set(s.key, s);
+      // A page that sends back a file (CSV / Excel / PDF download) is not a screen: links to it are not drawn.
+      s.download = /\bResponse\.ContentType\s*=\s*"(?!text\/html)[^"]+"|Content-Disposition[^\n]*attachment/i.test(f.asp.code);
+      if (!s.download) screens.set(s.key, s);
       aspScreens.push(s);
     }
     // Many old systems put the system name in every <title>: then the page heading names the screen.
@@ -1654,6 +1656,7 @@ const SMCore = (() => {
         unresolvedAt,
         handlers: handlerLines,
         dbMenus: dbMenus.map((m) => m.file),
+        downloads: aspScreens.filter((x) => x.download).map((x) => x.file),
         runtimeNav: dyn.lines,
         runtimeNavKinds: dyn.kinds,
         badRefs: note.badRefs.slice(0, 400).map(refLine),
