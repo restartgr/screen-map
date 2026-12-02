@@ -51,6 +51,10 @@ const demo = core.analyze(sample.files);
 assert.equal(demo.screens.length, 10);
 assert.equal(demo.edges.length, 13);
 assert.equal(demo.masters.length, 1);
+assert.deepEqual(demo.screens.filter((s) => s.external).map((s) => [s.name, s.external.map((o) => [o.url, o.triggers[0].type, o.triggers[0].label])]), [
+  ['注文確認', [['https://pay.example.com/checkout', 'button', 'カードで支払う']]],
+  ['ヘルプ', [['https://support.example.com/manual', 'link', 'オンラインマニュアル']]],
+], 'demo: outside links, the redirect named by its OnClick button');
 assert.equal(demo.unresolved.length, 0);
 const edgeFiles = demo.edges.map((e) => [demo.screens.find((s) => s.key === e.from).file, demo.screens.find((s) => s.key === e.to).file]);
 assert.ok(edgeFiles.some(([from, to]) => from.endsWith('Products/List.aspx') && to.endsWith('Products/Detail.aspx')));

@@ -1338,7 +1338,7 @@ const SMCore = (() => {
     }
     // Links to sites outside the project: only full URLs written in the page itself (http://host/...),
     // whose path is no file of the project. Shown on the page as "outside the project", never as screens.
-    const EXT_ATTR = { a: ['href'], area: ['href'], form: ['action'], frame: ['src'], iframe: ['src'] };
+    const EXT_ATTR = { a: ['href'], area: ['href'], form: ['action'], frame: ['src'], iframe: ['src'], 'asp:hyperlink': ['NavigateUrl'] };
     const EXT_NAV = /(?:location(?:\.href)?\s*=|location\.(?:replace|assign)\s*\(|\bopen\s*\(|\.action\s*=|\.navigate\s*\(|Response\.Redirect\s*\(?)\s*['"](https?:\/\/[^'"\s<>]+)/gi;
     const extUrl = (raw) => {
       const m = raw.match(/^https?:\/\/[^\s"'<>\\]+/i);
@@ -1383,7 +1383,21 @@ const SMCore = (() => {
         s.external = externalLinks(f.path, [f.asp.markup, written], [f.asp.code, ...own]);
       } else if (s.kind === 'aspx') {
         const pt = pageText.get(f.path);
-        s.external = externalLinks(f.path, [f.text], [pt && pt.cb ? pt.cb.text : '']);
+        const cb = pt && pt.cb ? pt.cb.text : '';
+        const list = externalLinks(f.path, [f.text], [cb]);
+        // Response.Redirect("http://...") in a click handler: the button with OnClick="handler" names it
+        for (const o of list) {
+          if (o.triggers.some((t) => t.type !== 'other')) continue;
+          const btns = [];
+          for (const m of allMatches(/\b(?:void|Sub)\s+(\w+)\s*\(/gi, cb)) {
+            const next = cb.slice(m.index + 1).search(/\b(?:void|Sub)\s+\w+\s*\(/i);
+            const body = cb.slice(m.index, next < 0 ? cb.length : m.index + 1 + next);
+            if (!body.includes(o.url)) continue;
+            for (const t of allMatches(TAG_RE, f.text)) if ((attr(t[2], 'OnClick') || '').toLowerCase() === m[1].toLowerCase()) btns.push(tagTrigger(t, f.text));
+          }
+          if (btns.length) o.triggers = btns;
+        }
+        s.external = list;
       }
     }
     // Menus read from a database: ret = ret & "<a href=" & dt_path, where dt_path is a DB value. Which item
