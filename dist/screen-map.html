@@ -2111,7 +2111,15 @@ const SMReport = (() => {
       master: '共通メニュー（マスターページ）', masterNote: (n) => `このマスターページを使う画面（${n} 画面）からは、すべて以下の画面へ遷移できます。`,
       masterLabel: (i) => `共通メニュー${i}`,
       treeNote: '起点画面から、遷移できる画面を階層で表しています。「操作 → 画面」は、その操作で次の画面へ進むことを表します。同じ画面が二度目に出る場合は「（↑ 既出）」として展開しません。',
-      seen: '（↑ 既出）', toModule: (m) => `（→ ${m}）`, noLink: '遷移なし', cond: '条件', condAny: '条件あり', aiCond: '条件付きの遷移（コード上の If。図には入れない）', outside: 'プロジェクト外', outsideTitle: 'プロジェクト外へのリンク', aiOutside: 'プロジェクト外へのリンク（ページに URL を直接記載。図には入れない）',
+      seen: '（↑ 既出）', toModule: (m) => `（→ ${m}）`, noLink: '遷移なし', cond: '条件', condAny: '条件あり', aiCond: '条件付きの遷移（図には入れない）',
+      cx: {
+        session: (n) => `ログイン中のユーザーの「${n}」`, param: (n) => `画面を開くときの「${n}」`, input: (n) => `入力された「${n}」`, plain: (n) => `「${n}」`,
+        role: (r) => `アカウントの権限が「${r}」`, notRole: (r) => `アカウントの権限が「${r}」以外`,
+        eq: (a, v) => `${a}が「${v}」`, ne: (a, v) => `${a}が「${v}」以外`, empty: (a) => `${a}が空`, filled: (a) => `${a}が空でない`,
+        ge: (a, v) => `${a}が ${v} 以上`, le: (a, v) => `${a}が ${v} 以下`, gt: (a, v) => `${a}が ${v} より大きい`, lt: (a, v) => `${a}が ${v} 未満`,
+        on: (a) => `${a}がオン`, off: (a) => `${a}がオフ`, and: ' かつ ', or: ' または ', not: (x) => `「${x}」ではない`,
+        when: (x) => (x.endsWith('ない') ? `${x}とき` : `${x}のとき`), unknown: '特定の条件のとき',
+      }, outside: 'プロジェクト外', outsideTitle: 'プロジェクト外へのリンク', aiOutside: 'プロジェクト外へのリンク（ページに URL を直接記載。図には入れない）',
       noIn: 'どこからも遷移してこない画面（起点を除く）', noInNote: '廃止画面、外部から直接開く画面、または自動で検出できなかった遷移の可能性があります。',
       noTitle: '画面名を自動で取得できなかった画面（プログラム名で仮表示）',
       aiTitle: 'AI に渡す画面遷移図の資料', aiPages: '画面', aiEdges: '画面から画面への直接遷移', aiExtra: '補足（図には入れない）',
@@ -2148,7 +2156,15 @@ const SMReport = (() => {
       master: '公共菜单（母版页）', masterNote: (n) => `使用这个母版页的画面（${n} 个）都可以跳转到以下画面。`,
       masterLabel: (i) => `公共菜单${i}`,
       treeNote: '从起点画面出发，按层级列出可以跳转到的画面。「操作 → 画面」表示通过这个操作进入下一个画面。同一个画面第二次出现时标记「（↑ 已出现）」，不再展开。',
-      seen: '（↑ 已出现）', toModule: (m) => `（→ ${m}）`, noLink: '没有跳转', cond: '条件', condAny: '有条件', aiCond: '有条件的跳转（代码里的 If，不要画进图）', outside: '项目外', outsideTitle: '项目外链接', aiOutside: '指向项目外的链接（页面里直接写死的 URL，不要画进图）',
+      seen: '（↑ 已出现）', toModule: (m) => `（→ ${m}）`, noLink: '没有跳转', cond: '条件', condAny: '有条件', aiCond: '有条件的跳转（不要画进图）',
+      cx: {
+        session: (n) => `登录账号的「${n}」`, param: (n) => `打开画面时带的「${n}」`, input: (n) => `输入的「${n}」`, plain: (n) => `「${n}」`,
+        role: (r) => `账号权限是「${r}」`, notRole: (r) => `账号权限不是「${r}」`,
+        eq: (a, v) => `${a}是「${v}」`, ne: (a, v) => `${a}不是「${v}」`, empty: (a) => `${a}为空`, filled: (a) => `${a}不为空`,
+        ge: (a, v) => `${a}大于等于 ${v}`, le: (a, v) => `${a}小于等于 ${v}`, gt: (a, v) => `${a}大于 ${v}`, lt: (a, v) => `${a}小于 ${v}`,
+        on: (a) => `${a}已开启`, off: (a) => `${a}未开启`, and: '，并且', or: '，或者', not: (x) => `不是「${x}」的情况`,
+        when: (x) => `${x}时`, unknown: '满足特定条件时',
+      }, outside: '项目外', outsideTitle: '项目外链接', aiOutside: '指向项目外的链接（页面里直接写死的 URL，不要画进图）',
       noIn: '没有任何画面跳进来的画面（起点除外）', noInNote: '可能是废弃画面、从外部直接打开的画面，或者自动识别漏掉了跳转。',
       noTitle: '没能自动取到画面名的画面（暂用程序名）',
       aiTitle: '给 AI 的页面跳转图资料', aiPages: '页面', aiEdges: '页面之间的直接跳转', aiExtra: '补充信息（不要画进图）',
@@ -2214,11 +2230,97 @@ const SMReport = (() => {
     return (icons.length ? icons.join('') : '↗') + ' ' + opText(e, lang, anon);
   }
 
-  // An obvious condition on a transition (If Session("kengen") = "1"): " ［条件：…］", only "条件あり" when anonymized
+  // A condition from the code in plain words for people who do not read code:
+  // (string)Session["Role"] == "admin" -> 登录账号的「Role」是「admin」时. What cannot be read safely -> 满足特定条件时.
+  function explainCond(code, lang) {
+    const c = T[lang].cx;
+    const strip = (x) => {
+      x = x.trim();
+      while (x.startsWith('(') && x.endsWith(')')) {
+        let d = 0, whole = true;
+        for (let i = 0; i < x.length; i++) { if (x[i] === '(') d++; else if (x[i] === ')' && --d === 0 && i < x.length - 1) { whole = false; break; } }
+        if (!whole) break;
+        x = x.slice(1, -1).trim();
+      }
+      return x;
+    };
+    const split = (x, re) => { // at top level, outside strings and brackets
+      const out = []; let d = 0, q = false, last = 0;
+      for (let i = 0; i < x.length; i++) {
+        const ch = x[i];
+        if (ch === '"') q = !q;
+        if (q) continue;
+        if (ch === '(' || ch === '[') d++; else if (ch === ')' || ch === ']') d--;
+        else if (d === 0) { const m = x.slice(i).match(re); if (m && /[\s)]/.test(x[i - 1] || ' ')) { out.push(x.slice(last, i)); last = i + m[0].length; i = last - 1; } }
+      }
+      out.push(x.slice(last));
+      return out;
+    };
+    const subject = (x) => {
+      x = strip(x).replace(/^\((?:string|int|bool|object)\)\s*/i, '').replace(/\.ToString\(\)$/i, '');
+      let m = x.match(/^(?:C(?:Str|Int|Lng|Bool)|Trim|LCase|UCase|Convert\.To\w+)\s*\((.*)\)$/i);
+      if (m) x = strip(m[1]);
+      if ((m = x.match(/^Session\s*[([]\s*"([^"]+)"\s*[)\]]$/i))) return c.session(m[1]);
+      if ((m = x.match(/^Request\.Form\s*[([]\s*"([^"]+)"\s*[)\]]$/i))) return c.input(m[1]);
+      if ((m = x.match(/^Request(?:\.QueryString)?\s*[([]\s*"([^"]+)"\s*[)\]]$/i))) return c.param(m[1]);
+      if ((m = x.match(/^[A-Za-z_]\w*$/))) return c.plain(m[0]);
+      return null;
+    };
+    const value = (x) => {
+      x = strip(x);
+      let m;
+      if ((m = x.match(/^"([^"]*)"$/))) return { v: m[1] };
+      if (/^-?\d+(?:\.\d+)?$/.test(x)) return { v: x };
+      if (/^(?:true|false)$/i.test(x)) return { b: /^true$/i.test(x) };
+      return null;
+    };
+    function atom(x, neg) {
+      x = strip(x);
+      let m = x.match(/^(?:Not\s+|!)\s*(.+)$/i);
+      if (m) return atom(m[1], !neg);
+      if ((m = x.match(/^(?:(?:HttpContext\.Current\.|Page\.|this\.)?User)\.IsInRole\s*\(\s*"([^"]+)"\s*\)$/i))) return neg ? c.notRole(m[1]) : c.role(m[1]);
+      const parts = x.match(/^(.+?)\s*(==|!=|<>|>=|<=|=|>|<)\s*(.+)$/);
+      if (!parts) { const a = subject(x); return a ? (neg ? c.off(a) : c.on(a)) : null; }
+      let [, l, op, r] = parts;
+      let a = subject(l), v = value(r);
+      if (!a || !v) { a = subject(r); v = value(l); if (!a || !v) return null; op = { '>': '<', '<': '>', '>=': '<=', '<=': '>=' }[op] || op; }
+      if (neg) op = { '=': '<>', '==': '<>', '!=': '=', '<>': '=', '>=': '<', '<=': '>', '>': '<=', '<': '>=' }[op];
+      if (v.b !== undefined) return (op === '=' || op === '==') === v.b ? c.on(a) : c.off(a);
+      if (op === '=' || op === '==') return v.v === '' ? c.empty(a) : c.eq(a, v.v);
+      if (op === '<>' || op === '!=') return v.v === '' ? c.filled(a) : c.ne(a, v.v);
+      return { '>=': c.ge, '<=': c.le, '>': c.gt, '<': c.lt }[op](a, v.v);
+    }
+    function expr(x, neg) {
+      x = strip(x);
+      const m = x.match(/^Not\s*\((.*)\)$/i) || x.match(/^!\s*\((.*)\)$/);
+      if (m && strip('(' + m[1] + ')') === strip(m[1])) return expr(m[1], !neg);
+      const ors = split(x, /^(?:\|\||Or\b|OrElse\b)/i);
+      if (ors.length > 1) {
+        const p = ors.map((y) => expr(y, false));
+        if (p.some((y) => !y)) return null;
+        const j = p.join(c.or);
+        return neg ? c.not(j) : j;
+      }
+      const ands = split(x, /^(?:&&|And\b|AndAlso\b)/i);
+      if (ands.length > 1) {
+        const p = ands.map((y) => expr(y, false));
+        if (p.some((y) => !y)) return null;
+        const j = p.join(c.and);
+        return neg ? c.not(j) : j;
+      }
+      return atom(x, neg);
+    }
+    let out = null;
+    try { out = expr(code, false); } catch (e) { out = null; }
+    return out ? c.when(out) : c.unknown;
+  }
+  // An obvious condition on a transition: " ［条件：登录账号的「Role」是「admin」时］", only "条件あり" when anonymized
   const condText = (e, lang, anon = false) => {
     if (!e || !e.cond || !e.cond.length) return '';
     const t = T[lang];
-    return anon ? `［${t.condAny}］` : `［${t.cond}：${e.cond.join(' / ')}］`;
+    if (anon) return `［${t.condAny}］`;
+    const list = [...new Set(e.cond.map((x) => explainCond(x, lang)))];
+    return `［${t.cond}：${list.join(t.cx.or)}］`;
   };
 
   // A link to a site outside the project: "URL（項目外）", only the tag when anonymized
@@ -2365,7 +2467,7 @@ const SMReport = (() => {
       .replace(/"([MS]\d+)"/g, (all, id) => (names.has(id) ? `"${id} ${names.get(id)}"` : all));
   }
 
-  return { T, view, trees, issues, toMarkdown, restoreNames, opText, opDisplay, condText };
+  return { T, view, trees, issues, toMarkdown, restoreNames, opText, opDisplay, condText, explainCond };
 })();
 
 if (typeof module !== 'undefined') module.exports = SMReport;
