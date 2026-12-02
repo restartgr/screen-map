@@ -397,7 +397,7 @@ End If
   assert.equal(cond('both'), undefined, 'also linked without a condition');
   assert.equal(cond('client'), undefined, 'client-side if');
   const st = { rootName: 'W', ...r };
-  assert.ok(report.trees(st, 'ja')[0].lines.some((l) => l.includes('「管理」') && l.includes('［条件：Session("kengen") = "1"］')));
+  assert.ok(report.trees(st, 'ja')[0].lines.some((l) => l.includes('「管理」') && l.includes('［条件：ログイン中のユーザーの「kengen」が「1」のとき］')));
   const anon = report.toMarkdown(st, { lang: 'zh', anon: true });
   assert.match(anon, /有条件的跳转/);
   assert.ok(anon.includes('［有条件］') && !anon.includes('kengen'), 'anonymized: no condition text');
