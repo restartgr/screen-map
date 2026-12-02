@@ -45,7 +45,7 @@ const SMUI = (() => {
       scrHint: '画面名は自由に直せます。「起点」はツリーの一番上に来る画面（ログイン・メニューなど）です。',
       to: 'ここから行ける画面', opPh: '操作（例：ボタン「登録」）', from: 'ここに来る画面', add: '追加', remove: '削除',
       addPh: '遷移先を選んで追加…', none: 'なし', pickLeft: '左の一覧から画面を選んでください。',
-      viaMaster: () => '共通メニューからも行けます', manual: '手動',
+      viaMaster: () => '共通メニューからも行けます', manual: '手動', outside: 'プロジェクト外', outsideTitle: 'プロジェクト外へのリンク（ページに URL を直接記載）',
       treeHint: '起点画面から遷移できる画面を階層で表示しています。',
       exportHint: 'AI に渡すのは画面名と直接の遷移だけ。ボタンやリンク、共通メニューは図のノードや大量の線になりません。',
       outLang: '出力の言語', guess: 'AI に業務グループと画面の役割も推測させる', guessHint: '名前を ID に置き換えている場合は使えません（名前がないと推測できないため）。', anon: '名前を ID に置き換える（機密保護）', withDesc: '説明欄も出力する',
@@ -96,7 +96,7 @@ const SMUI = (() => {
       scrHint: '画面名可以随意修改。「起点」是树状图最上层的画面（登录、菜单等）。',
       to: '从这里可以去', opPh: '操作（例：按钮「登录」）', from: '从这些页面进入', add: '添加', remove: '删除',
       addPh: '选择要添加的跳转目标…', none: '无', pickLeft: '请在左边列表里选择画面。',
-      viaMaster: () => '也可以从公共菜单进入', manual: '手动',
+      viaMaster: () => '也可以从公共菜单进入', manual: '手动', outside: '项目外', outsideTitle: '项目外链接（页面里直接写死的 URL）',
       treeHint: '从起点画面出发，按层级显示能跳转到的画面。',
       exportHint: '给 AI 的内容只保留页面名称和直接跳转。按钮、链接和公共菜单不会变成图里的节点或满屏连线。',
       outLang: '导出语言', guess: '让 AI 顺便推测业务分组和画面作用', guessHint: '名称换成 ID 时不可用（没有名称就无法推测）。', anon: '把名称换成 ID（保护机密）', withDesc: '附上页面说明',
@@ -554,12 +554,16 @@ const SMUI = (() => {
             oninput: (ev) => { o.e.op = ev.target.value; touch(); } }) : (SMReport.opText(o.e, lang) || x.manual)),
         editing ? h('div', { class: 'relation-actions' },
           h('button', { class: 'x', title: x.remove, onclick: () => { S.edges = S.edges.filter((e) => e !== o.e); touch(); fillList(); fillDetail(); } }, '×')) : null)) : [h('p', { class: 'muted' }, x.none)];
+      const extCards = (s.external || []).map((o) => h('div', { class: 'relation-card outside' },
+        h('div', { class: 'relation-name' }, h('span', { class: 'tag-outside' }, x.outside), ' ', o.url),
+        h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o)), ' ', SMReport.opText(o, lang) || x.manual)));
       detail.replaceChildren(...[
         h('div', { class: 'focus-screen' }, h('span', { class: 'id' }, s.id), h('strong', {}, s.name),
           h('button', { class: 'edit-toggle', onclick: () => { editing = !editing; fillDetail(); } }, editing ? x.doneEdit : x.editLinks)),
         h('div', { class: 'relation-grid' },
           h('section', {}, h('h4', {}, x.from), ...sourceCards),
           h('section', {}, h('h4', {}, x.to), ...targetCards)),
+        extCards.length ? h('section', { class: 'outside-links' }, h('h4', {}, x.outsideTitle), ...extCards) : null,
         masters.length ? h('p', { class: 'hint' }, '☰ ' + x.viaMaster()) : null,
         editing ? h('div', { class: 'row' }, sel, h('button', { onclick: () => {
           if (!sel.value) return;

@@ -1336,6 +1336,56 @@ const SMCore = (() => {
       }
       s.includes = incs.map((i) => i.path);
     }
+    // Links to sites outside the project: only full URLs written in the page itself (http://host/...),
+    // whose path is no file of the project. Shown on the page as "outside the project", never as screens.
+    const EXT_ATTR = { a: ['href'], area: ['href'], form: ['action'], frame: ['src'], iframe: ['src'] };
+    const EXT_NAV = /(?:location(?:\.href)?\s*=|location\.(?:replace|assign)\s*\(|\bopen\s*\(|\.action\s*=|\.navigate\s*\(|Response\.Redirect\s*\(?)\s*['"](https?:\/\/[^'"\s<>]+)/gi;
+    const extUrl = (raw) => {
+      const m = raw.match(/^https?:\/\/[^\s"'<>\\]+/i);
+      if (!m) return null;
+      const url = m[0].split('\u0000')[0].replace(/[?#].*$/, '').replace(/[.,;)]+$/, '');
+      return /^https?:\/\/[\w.-]+\.[\w-]+/i.test(url) || /^https?:\/\/localhost\b/i.test(url) ? url : null;
+    };
+    function externalLinks(path, markups, codes) {
+      const found = new Map(); // url -> triggers
+      const add = (raw, trig) => {
+        const url = extUrl(raw);
+        if (!url || resolvePath(url, path)) return;
+        if (!found.has(url)) found.set(url, []);
+        const list = found.get(url);
+        if (!list.some((x) => trigKey(x) === trigKey(trig))) list.push(trig);
+      };
+      for (const mk of markups) {
+        for (const m of allMatches(TAG_RE, mk)) {
+          const tn = m[1].toLowerCase();
+          const urls = [];
+          for (const a of EXT_ATTR[tn] || []) { const v = attr(m[2], a); if (v) urls.push(v.trim()); }
+          for (const a of ['onclick', 'ondblclick', 'onchange']) {
+            const v = attr(m[2], a);
+            if (v) urls.push(...allMatches(/https?:\/\/[^'"\s<>]+/gi, v).map((x) => x[0]));
+          }
+          if (urls.length) { const trig = tagTrigger(m, mk); for (const u of urls) add(u, trig); }
+        }
+        for (const js of inlineScripts(mk)) for (const m of allMatches(EXT_NAV, js)) add(m[1], other);
+      }
+      for (const c of codes) for (const m of allMatches(EXT_NAV, c)) add(m[1], other);
+      return [...found].map(([url, triggers]) => {
+        if (triggers.some((t) => t.type !== 'other')) triggers = triggers.filter((t) => t.type !== 'other');
+        return { url, triggers };
+      }).sort((a, b) => a.url.localeCompare(b.url));
+    }
+    for (const s of screens.values()) {
+      const f = s.file && byLower.get(s.file.toLowerCase());
+      if (!f) continue;
+      if (s.kind === 'asp' && f.asp) {
+        const written = f.asp.code.replace(/""/g, '"');
+        const own = scriptFiles(f).filter((js) => (jsUsers.get(js.path) || 0) <= 2).map((js) => js.code);
+        s.external = externalLinks(f.path, [f.asp.markup, written], [f.asp.code, ...own]);
+      } else if (s.kind === 'aspx') {
+        const pt = pageText.get(f.path);
+        s.external = externalLinks(f.path, [f.text], [pt && pt.cb ? pt.cb.text : '']);
+      }
+    }
     // Menus read from a database: ret = ret & "<a href=" & dt_path, where dt_path is a DB value. Which item
     // opens which page is not in the code, so nothing is drawn; such pages are only listed in the load log.
     const dbMenus = [];
@@ -1723,6 +1773,7 @@ const SMCore = (() => {
       screens: screenList.map((s) => ({
         key: s.key, id: s.id, name: s.name, program: s.program, file: s.file, kind: s.kind, module: s.module,
         entry: s.entry, base: s.base, titleFound: s.titleFound, include: s.include, desc: '',
+        ...(s.external && s.external.length ? { external: s.external } : {}),
       })),
       edges: [...edges.values()],
       masters,
