@@ -15,7 +15,7 @@ const SMReport = (() => {
       cId: 'ID', cMod: 'モジュール名', cKind: '種類', cLang: '言語', cCount: '画面数', cDesc: '説明',
       cUser: '利用する側', cUsed: '利用される側', cScreen: '画面', cName: '画面名', cProg: 'プログラム名',
       cEntry: '起点', cTo: '遷移先', cOp: '操作', none: 'なし',
-      ops: { button: 'ボタン', link: 'リンク', menu: 'メニュー', dbmenu: 'メニュー（DBに登録された項目・推定）', list: '一覧の行を選択', key: 'キー', load: '画面を開くと自動で', other: '処理の中で' },
+      ops: { button: 'ボタン', link: 'リンク', menu: 'メニュー', list: '一覧の行を選択', key: 'キー', load: '画面を開くと自動で', other: '処理の中で' },
       q: (s) => `「${s}」`, keyLabel: (k) => `${k} キー`,
       kinds: { web: 'Web（ASP.NET）', asp: 'Web（クラシック ASP）', winapp: 'Windows アプリ', library: 'クラスライブラリ', console: 'コンソール', other: 'その他' },
       master: '共通メニュー（マスターページ）', masterNote: (n) => `このマスターページを使う画面（${n} 画面）からは、すべて以下の画面へ遷移できます。`,
@@ -52,7 +52,7 @@ const SMReport = (() => {
       cId: 'ID', cMod: '模块名', cKind: '种类', cLang: '语言', cCount: '画面数', cDesc: '说明',
       cUser: '依赖方', cUsed: '被依赖方', cScreen: '画面', cName: '画面名', cProg: '程序名',
       cEntry: '起点', cTo: '可以跳转到', cOp: '操作', none: '无',
-      ops: { button: '按钮', link: '链接', menu: '菜单', dbmenu: '菜单（数据库中登记的项目·推测）', list: '选择列表中的一行', key: '按键', load: '打开画面时自动', other: '处理过程中' },
+      ops: { button: '按钮', link: '链接', menu: '菜单', list: '选择列表中的一行', key: '按键', load: '打开画面时自动', other: '处理过程中' },
       q: (s) => `「${s}」`, keyLabel: (k) => `${k} 键`,
       kinds: { web: 'Web（ASP.NET）', asp: 'Web（经典 ASP）', winapp: 'Windows 程序', library: '类库', console: '控制台', other: '其他' },
       master: '公共菜单（母版页）', masterNote: (n) => `使用这个母版页的画面（${n} 个）都可以跳转到以下画面。`,
@@ -117,7 +117,7 @@ const SMReport = (() => {
     const list = (e.triggers || []).map((tr) => trigText(tr, lang, anon)).filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
     return list.join('／');
   }
-  const OP_ICONS = { button: '▣', link: '🔗', menu: '☰', dbmenu: '☰?', list: '▤', key: '⌨', load: '⟳', other: '↗' };
+  const OP_ICONS = { button: '▣', link: '🔗', menu: '☰', list: '▤', key: '⌨', load: '⟳', other: '↗' };
   function opDisplay(e, lang, anon = false) {
     if (!e) return '';
     const icons = [...new Set((e.triggers || []).map((tr) => OP_ICONS[tr.type] || OP_ICONS.other))];
