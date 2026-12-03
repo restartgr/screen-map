@@ -108,7 +108,12 @@ console.log('no-screen diagnosis checks passed');
   const byFile = (end) => r.screens.find((s) => s.file.endsWith(end));
   const edge = (a, b) => r.edges.find((e) => e.from === byFile(a).key && e.to === byFile(b).key);
   assert.deepEqual(r.modules.map((m) => [m.name, m.kind]), [['ampd', 'asp'], ['cgi-bin', 'web'], ['prosui', 'asp'], ['smark', 'asp']], 'one module per ASP app; the portal .html folder kept');
-  assert.equal(r.screens.length, 19, 'included files and file downloads are not screens');
+  assert.equal(r.screens.length, 22, 'included files and file downloads are not screens');
+  // a variable assigned inside one function (var wkURL = "x.asp") is not a URL constant for the others
+  assert.ok(!edge('mitumori_a.asp', 'SetRingiSubWin.asp') && edge('mitumori_a.asp', 'SetChumonSubWinEBS.asp'), "setChumonsaki's button does not reach setRingi's page");
+  // load log: a function naming a page with no direct way in, its code and where its name is used
+  const op = r.diag.openers.find((x) => x.startsWith('setRingi '));
+  assert.ok(op && /code:\s+12\| +var wkURL = "\/ampd\/workflow\/common\/SetRingiSubWin\.asp/.test(op) && /SetChumonSubWinEBS\.asp:4 .*\r\n\s+code: .*setTimeout\("setRingi/.test(op), 'load log: opener function code and its use');
   // a page that sends a PDF in one branch but otherwise writes a form (through an include's Function) stays a screen
   assert.ok(byFile('chumonsho/chumon_pdf.asp') && !r.diag.downloads.some((p) => p.endsWith('chumon_pdf.asp')), 'PDF branch + form: still a screen');
   // a button written inside an include's Function, calling a .js function: a direct transition of the page calling it
