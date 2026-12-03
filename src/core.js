@@ -472,6 +472,7 @@ const SMCore = (() => {
   const NOT_FN = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'function', 'return', '$', 'jquery']);
   function jsFunctions(js) {
     const map = new Map();
+    const bodies = []; // [start, end] of each function body: variables assigned there are local
     for (const m of js.matchAll(FN_RE)) {
       const name = m[1] || m[2] || m[3];
       if (NOT_FN.has(name.toLowerCase())) continue;
@@ -487,11 +488,13 @@ const SMCore = (() => {
         }
       }
       const key = name.toLowerCase();
+      bodies.push([start, i]);
       map.set(key, (map.has(key) ? map.get(key) + '\n' : '') + js.slice(start, depth ? i : i - 1));
     }
     // URL constants / tables: var URL_CAL = "x.asp"; const PAGES = { cal: "x.asp" }; stored as "=name"
     for (const m of js.matchAll(/(?:\b(?:var|let|const)\s+|^[ \t]*|[{,][ \t]*)([\w$]+)\s*[:=](?!=)\s*(?=["'`{\[])/gm)) {
       const at = m.index + m[0].length;
+      if (bodies.some(([a, b]) => a <= m.index && m.index < b)) continue; // var wkURL = "x.asp" inside one function
       let val;
       if (js[at] === '{' || js[at] === '[') {
         const body = chunkAfter(js, at + 1, 3000); // up to the matching close
@@ -1990,7 +1993,7 @@ const SMCore = (() => {
       for (const e of edges.values()) { outn.set(e.from, (outn.get(e.from) || 0) + 1); inn.set(e.to, (inn.get(e.to) || 0) + 1); }
       for (const m of masters) for (const k of m.targets) viaMenu.set(k, (viaMenu.get(k) || 0) + 1);
       const web = [...screens.values()].filter((s) => s.kind === 'asp' || s.kind === 'aspx');
-      const pages = [], orphans = [], edgeLines = [];
+      const pages = [], orphans = [], edgeLines = [], openers = [];
       for (const s of web) {
         const f = byLower.get(s.file.toLowerCase());
         const bits = [`in ${inn.get(s.key) || 0}`, `menu ${viaMenu.get(s.key) || 0}`, `out ${outn.get(s.key) || 0}`];
@@ -2013,9 +2016,9 @@ const SMCore = (() => {
           if (/\.dialog\s*\(|\.modal\s*\(|Swal\.fire/i.test(mk + js.map((j) => j.code).join('\n'))) bits.push('dialog/modal');
         }
         pages.push(`${s.file}  ${bits.join(' | ')}`);
-        if (!s.entry && !inn.get(s.key) && !viaMenu.get(s.key) && orphans.length < 200) {
+        if (!s.entry && !inn.get(s.key) && orphans.length < 200) {
           const name = basename(s.file).toLowerCase(), st = stem(s.file).toLowerCase();
-          const lines = [s.file];
+          const lines = [s.file + (viaMenu.get(s.key) ? '  (only via a shared menu / include)' : '')];
           let n = 0;
           for (const needle of st.length >= 4 ? [name, st] : [name]) { // a short stem ("bp") matches unrelated strings
             for (const g of files) {
@@ -2030,6 +2033,7 @@ const SMCore = (() => {
                 if (pl.js) {
                   const fn = enclosingFn(g.text, i, pl.from || 0);
                   extra = fn ? `  [inside a function, ${fnUses(fn, g)}]` : '  [top level of script]';
+                  if (fn && openers.length < 120 && !openers.some((o) => o.g === g && o.fn === fn)) openers.push({ g, fn, page: s.file, i });
                 }
                 const users = ext(g.path) === 'js' ? ` (linked by ${jsUsers.get(g.path) || 0} pages)` : '';
                 lines.push(`    ${g.path}:${lineNo(g.text, i)}${users}  ${pl.where}${needle === st ? '  (name without .asp)' : ''}${extra}`);
@@ -2042,8 +2046,62 @@ const SMCore = (() => {
           orphans.push(lines.join('\n'));
         }
       }
+      // Functions that name a page nobody links to directly: their code and every place their name is used,
+      // so a missed call (body onload, setTimeout("f()"), opener.f(), a chain deeper than 3) shows in the log.
+      const openerLines = [];
+      for (const o of openers) {
+        const { g, fn } = o;
+        const re = new RegExp('function\\s+' + fn.replace(/\$/g, '\\$') + '\\b|\\b' + fn.replace(/\$/g, '\\$') + '\\s*[:=]\\s*(?:async\\s+)?(?:function|\\()', 'i');
+        let def = -1;
+        for (const m of g.text.slice(0, o.i + 1).matchAll(new RegExp(re.source, 'gi'))) def = m.index;
+        const L = g.text.split(/\r?\n/);
+        const a = def >= 0 ? lineNo(g.text, def) : Math.max(1, lineNo(g.text, o.i) - 10);
+        const b = Math.min(L.length, a + 39);
+        const out = [`${fn}  defined in ${g.path}:${a}  (names ${basename(o.page)})`, '    function code:'];
+        let depth = 0, started = false;
+        for (let k = a; k <= b; k++) {
+          const l = L[k - 1];
+          out.push(`      code: ${String(k).padStart(5)}| ${l.replace(/\t/g, '  ').slice(0, 240)}`);
+          for (const c of l) { if (c === '{') { depth++; started = true; } else if (c === '}') depth--; }
+          if (started && depth <= 0) break;
+          if (/^\s*End\s+(?:Sub|Function)\b/i.test(l)) break;
+        }
+        out.push('    where the name is used:');
+        let n = 0;
+        const use = new RegExp('(?<![\\w$])' + fn.replace(/\$/g, '\\$') + '(?![\\w$])', 'gi');
+        for (const h of files) {
+          if (!['asp', 'inc', 'htm', 'html', 'js'].includes(ext(h.path))) continue;
+          for (const m of h.text.matchAll(use)) {
+            const ls = h.text.lastIndexOf('\n', m.index) + 1, le = h.text.indexOf('\n', m.index);
+            const line = h.text.slice(ls, le < 0 ? undefined : le);
+            if (h === g && lineNo(h.text, m.index) === a) continue; // the definition itself
+            if (n++ >= 15) break;
+            const users = ext(h.path) === 'js' ? ` (linked by ${jsUsers.get(h.path) || 0} pages)` : '';
+            out.push(`      ${h.path}:${lineNo(h.text, m.index)}${users}  ${placeOf(h, m.index).where}${rawLine(line).replace(/^\r\n\s+/, '\r\n        ')}`);
+          }
+          if (n > 15) break;
+        }
+        if (!n) out.push('      (not used anywhere else)');
+        openerLines.push(out.join('\r\n'));
+      }
       // Buttons / links whose handler calls a function: is the function found, and does it hold a page name?
       const handlerLines = [];
+      // what a handler's function calls, level by level (the parser follows 3 levels): "a -> b, c -> d*"
+      // * = holds a page name, ? = called but not defined in the files this page loads
+      const fnTrail = (name, funcs) => {
+        const seen = new Set([name]), levels = [];
+        let front = [name];
+        for (let d = 0; d < 6 && front.length; d++) {
+          levels.push(front.map((n) => n + (!funcs.has(n) ? '?' : /\.aspx?\b/i.test(funcs.get(n)) ? '*' : '')).join(', '));
+          const next = [];
+          for (const n of front) if (funcs.has(n)) for (const c of calledNames(funcs.get(n))) {
+            if (seen.has(c) || BUILTIN.has(c)) continue;
+            if (funcs.has(c) || new RegExp('\\b' + c.replace(/\$/g, '\\$') + '\\s*\\(', 'i').test(funcs.get(n))) { seen.add(c); next.push(c); }
+          }
+          front = next.slice(0, 12);
+        }
+        return levels.join(' -> ');
+      };
       const BUILTIN = new Set(('alert confirm prompt return if void eval parseint parsefloat settimeout setinterval cleartimeout escape unescape ' +
         'encodeuricomponent decodeuricomponent encodeuri isnan number string boolean date array object math regexp new typeof ' +
         'document window history location self parent top opener event this navigator screen').split(' '));
@@ -2069,6 +2127,7 @@ const SMCore = (() => {
                 state = defs.length ? `defined in ${defs.slice(0, 3).join(', ')}${defs.length > 3 ? ' ...' : ''} (not linked from this page)` : 'not defined in any read .js / page';
               }
               if (!state) continue;
+              if (local.has(name)) state += '\r\n        functions reached: ' + fnTrail(name, local);
               const i = f.text.indexOf(c[1] + '(') >= 0 ? f.text.indexOf(c[1] + '(') : f.text.search(new RegExp(c[1].replace(/\$/g, '\\$') + '\\s*\\('));
               const ls = f.text.lastIndexOf('\n', i) + 1, le = f.text.indexOf('\n', i);
               const line = i >= 0 ? f.text.slice(ls, le < 0 ? undefined : le) : '';
@@ -2093,6 +2152,7 @@ const SMCore = (() => {
         pages, orphans, edges: edgeLines, fallback: { ...via },
         unresolvedAt,
         handlers: handlerLines,
+        openers: openerLines,
         dbMenus: dbMenus.map((m) => m.file),
         downloads: aspScreens.filter((x) => x.download).map((x) => x.file),
         runtimeNav: dyn.lines,
