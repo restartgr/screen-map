@@ -65,6 +65,12 @@ const edgeFiles = demo.edges.map((e) => [demo.screens.find((s) => s.key === e.fr
 assert.ok(edgeFiles.some(([from, to]) => from.endsWith('Products/List.aspx') && to.endsWith('Products/Detail.aspx')));
 assert.ok(edgeFiles.some(([from, to]) => from.endsWith('Orders/List.aspx') && to.endsWith('Orders/Detail.aspx')));
 assert.equal(demo.masters[0].users.length, 9);
+{ // source lines behind a transition: Orders/List.aspx is found on its own line, not on the Products/List.aspx one
+  const e = demo.edges.find((x) => x.from.endsWith('/Dashboard.aspx') && x.to.endsWith('Orders/List.aspx'));
+  const mark = (c) => c.lines[c.marks[0] - c.start];
+  assert.ok(e.src.length && e.src.every((c) => c.role === 'target' && !mark(c).includes('Products/')) && mark(e.src[0]).includes('OrdersLink'), 'demo: code shown for the right List.aspx');
+  assert.ok(demo.edges.every((x) => x.src && x.src.length), 'demo: every transition has its source lines');
+}
 const demoMd = report.toMarkdown({ rootName: 'webforms-shop', ...demo }, { lang: 'zh' });
 assert.equal((demoMd.match(/^- S\d+ [^→\n]+$/gm) || []).length, 10, 'AI input lists each page once');
 assert.equal((demoMd.match(/^- S\d+ → S\d+$/gm) || []).length, 14, 'AI input lists direct page pairs only');
@@ -102,7 +108,17 @@ console.log('no-screen diagnosis checks passed');
   const byFile = (end) => r.screens.find((s) => s.file.endsWith(end));
   const edge = (a, b) => r.edges.find((e) => e.from === byFile(a).key && e.to === byFile(b).key);
   assert.deepEqual(r.modules.map((m) => [m.name, m.kind]), [['ampd', 'asp'], ['cgi-bin', 'web'], ['prosui', 'asp'], ['smark', 'asp']], 'one module per ASP app; the portal .html folder kept');
-  assert.equal(r.screens.length, 17, 'included files and file downloads are not screens');
+  assert.equal(r.screens.length, 19, 'included files and file downloads are not screens');
+  // a page that sends a PDF in one branch but otherwise writes a form (through an include's Function) stays a screen
+  assert.ok(byFile('chumonsho/chumon_pdf.asp') && !r.diag.downloads.some((p) => p.endsWith('chumon_pdf.asp')), 'PDF branch + form: still a screen');
+  // a button written inside an include's Function, calling a .js function: a direct transition of the page calling it
+  const pick = edge('chumon_pdf.asp', 'SetChumonSubWinEBS.asp');
+  assert.deepEqual(pick && pick.triggers, [{ type: 'button', label: '注文先を選ぶ' }], "include Function's button -> page's own transition");
+  assert.ok(!r.masters.some((m) => m.key.endsWith('ChumonData.asp')), 'that include is not a shared menu');
+  assert.deepEqual(pick.src.map((c) => [c.role, c.file.split('/').pop(), c.marks]),
+    [['target', 'SetChumonSubWin_Call.js', [5, 7]], ['caller', 'ChumonData.asp', [7]], ['caller', 'chumon_pdf.asp', [8]]],
+    'source lines: the page name and window.open, the button calling the function, the page calling the Function');
+  assert.ok(pick.src[0].lines.some((l) => l.includes('SetChumonSubWinEBS.asp')));
   assert.ok(!byFile('kosu_csv.asp') && r.diag.downloads.some((p) => p.endsWith('bp/kosu_csv.asp')), 'CSV download page is not a screen, listed in the load log');
   assert.deepEqual(edge('cgi-bin/ampd.html', 'amrd_logon.asp').triggers, [{ type: 'link', label: 'AMPD' }], 'static portal page');
   assert.deepEqual(edge('raikyaku_all.asp', 'SetDateSubWin.asp').triggers, [{ type: 'button', label: 'カレンダー' }], '<script><!-- ... //--> function, URL in a variable, <img onclick>');

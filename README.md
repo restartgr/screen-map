@@ -33,7 +33,7 @@
 | VB.NET / C# WinForms | `Me.Text` / `this.Text`，`lblTitle.Text` | `FrmX.Show/ShowDialog`、创建后调用 `Show/ShowDialog`、`ShowForm(Of FrmX)` | `MainForm`、`StartupObject`、`Application.Run` |
 | VB6 | `.frm` 的 `Caption` | `frmX.Show` | `.vbp` 的 `Startup` |
 | ASP.NET WebForms | `Title=`、`<title>`、`Page.Title`、`lblTitle` | 代码和标记里的 `*.aspx`、URL 常量、用户控件、母版页菜单 | `loginUrl` / `defaultUrl` / `Default.aspx` |
-| 经典 ASP（`.asp`） | `<title>`；多数页面共用同一个 `<title>`（系统名）时改用 `<h1>`〜`<h3>` | `<a href>`、`<form action>`、`onclick` 等事件 / `javascript:` 里的 `location.href`・`window.open`（包括 `<script>` 和 `<script src>` 引用的 `.js` 里的函数；用 `<!-- //-->` 包起来的旧式脚本；URL 先放进变量再打开的写法）、箭头函数 / `const f = function` / 对象方法、模板字符串、JS 里的 URL 常量和 URL 表（`var URL_CAL = "…asp"`、`{cal: "…asp"}`）、jQuery `click` / `on` / `bind` / `delegate` 和 `querySelector` / `addEventListener`（按 `#id`、`.class`、`[name=…]` 找到按钮文字）、`$('#dlg').load()` 等 Ajax 打开的弹出画面（目标页面输出 HTML 时才算，JSON 接口不算）、客户端 VBScript（`Sub btnX_onclick`、`<script for= event=>`）、`<select>` 的 `<option value="x.asp">`、`<area>`、`<frame>` / `<iframe>`、`<meta refresh>`、`<%= 变量 %>` 和 `Response.Write` 里拼接的 URL 变量、服务器代码里的页面路径、只被一两个页面引用的 `.js` 里的页面 URL、`Response.Write` 输出的链接和按钮、链接到 `.asp` 的静态 `.html` 入口页；从页面算不出的路径（基准路径变量拼接、IIS 虚拟目录名不同）按路径末尾唯一匹配、`Response.Redirect` / `Server.Transfer`（包括变量）。被 `<!-- #include -->` 的文件不算画面，里面的链接按公共菜单处理 | 应用根目录的 `default.asp` / `index.asp` / `login.asp`，否则 `*logon.asp` / `*login.asp` |
+| 经典 ASP（`.asp`） | `<title>`；多数页面共用同一个 `<title>`（系统名）时改用 `<h1>`〜`<h3>` | `<a href>`、`<form action>`、`onclick` 等事件 / `javascript:` 里的 `location.href`・`window.open`（包括 `<script>` 和 `<script src>` 引用的 `.js` 里的函数；用 `<!-- //-->` 包起来的旧式脚本；URL 先放进变量再打开的写法）、箭头函数 / `const f = function` / 对象方法、模板字符串、JS 里的 URL 常量和 URL 表（`var URL_CAL = "…asp"`、`{cal: "…asp"}`）、jQuery `click` / `on` / `bind` / `delegate` 和 `querySelector` / `addEventListener`（按 `#id`、`.class`、`[name=…]` 找到按钮文字）、`$('#dlg').load()` 等 Ajax 打开的弹出画面（目标页面输出 HTML 时才算，JSON 接口不算）、客户端 VBScript（`Sub btnX_onclick`、`<script for= event=>`）、`<select>` 的 `<option value="x.asp">`、`<area>`、`<frame>` / `<iframe>`、`<meta refresh>`、`<%= 变量 %>` 和 `Response.Write` 里拼接的 URL 变量、服务器代码里的页面路径、只被一两个页面引用的 `.js` 里的页面 URL、`Response.Write` 输出的链接和按钮、链接到 `.asp` 的静态 `.html` 入口页；从页面算不出的路径（基准路径变量拼接、IIS 虚拟目录名不同）按路径末尾唯一匹配、`Response.Redirect` / `Server.Transfer`（包括变量）。被 `<!-- #include -->` 的文件不算画面，里面的链接按公共菜单处理；但写在 include 文件的 `Function` / `Sub` 里的链接，如果这个过程只被 3 个以内的页面调用，就算作这些页面自己的跳转。设置了 PDF / CSV 等 `ContentType` 的页面只有在没有表单、按钮、链接时才当作下载页面（例如「`?mode=pdf` 时输出 PDF，否则显示表单」的页面仍是画面） | 应用根目录的 `default.asp` / `index.asp` / `login.asp`，否则 `*logon.asp` / `*login.asp` |
 | 模块 | `.sln` / `.vbproj` / `.csproj` / `.vbp` / Web 站点；经典 ASP 按应用文件夹分（有 `global.asa` 的文件夹，否则 `.asp` 所在的上一两层文件夹） | `ProjectReference`、对自家 DLL 的 `Reference` | |
 
 每条跳转都会写出**操作方式**（不出现函数名、控件名）：
@@ -49,6 +49,8 @@
 | 其他 | 処理の中で / 处理过程中 | 找不到对应的用户操作时 |
 
 自动识别的写法可以在「④ 遷移」里直接改。
+
+每条跳转下面有「コードを見る / 查看代码」（默认折叠），点开显示这条跳转依据的几行源代码：写着目标页面文件名的地方（一直到用它的 `window.open` / `Response.Redirect`），如果那里在某个函数里，再往上找调用这个函数的那一行（最多 3 层，例如 `.js` 函数 → 被 include 文件里的按钮调用 → 被页面调用）。来自公共菜单的跳转同样可以查看。代码只在工具里显示，不进入导出给 AI 的 Markdown。
 
 只标明显的条件：指向目标的地方全部在服务器端的 `If Session(...)`、`If Request(...)`、权限类变量的判断里（WebForms 也认 `if (User.IsInRole(...))` 和 `控件.Visible = User.IsInRole(...)`），跳转旁边会注明「条件：…」，内容是代码里的原文。客户端 JavaScript 的 if、其他判断，以及在别的函数里判断的情况都不标。
 
