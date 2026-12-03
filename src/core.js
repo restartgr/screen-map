@@ -986,6 +986,23 @@ const SMCore = (() => {
       const h = markup.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i);
       return h ? caption(h[1].replace(/<[^>]*>/g, ' ')) : '';
     };
+    // Something the user can operate: a form, button, input, select or link, in the page's HTML or the HTML
+    // its server code writes. An include counts when the page writes a <body> / <html> itself, or calls an
+    // include's Function / Sub that writes such HTML (ret = ret & "<form ...": the page body comes from there).
+    const UI_RE = /<(?:form|input|button|select|textarea)\b|<a\b[^>]*\bhref\s*=/i;
+    const showsUi = (f) => {
+      const own = f.asp.markup + '\n' + writtenHtml(f.asp.code);
+      if (UI_RE.test(own)) return true;
+      const body = /<(?:body|html)\b/i.test(own);
+      const called = calledNames(f.asp.code);
+      for (const i of includeClosure(f)) {
+        if (body && UI_RE.test(i.asp.markup + '\n' + writtenHtml(i.asp.code))) return true;
+        for (const p of allMatches(/^[ \t]*(?:(?:Public|Private)\s+)?(Function|Sub)\s+(\w+)[\s\S]*?^[ \t]*End\s+\1\b/gim, i.asp.code)) {
+          if (called.has(p[2].toLowerCase()) && UI_RE.test(writtenHtml(p[0]))) return true;
+        }
+      }
+      return false;
+    };
     const aspScreens = [];
     for (const f of aspPages) {
       const s = newScreen('asp:' + f.path, 'asp', basename(f.path), moduleOf(f.path));
@@ -993,7 +1010,8 @@ const SMCore = (() => {
       s.title = pageTitle(f.asp.markup);
       s.heading = pageHeading(f.asp.markup);
       // A page that sends back a file (CSV / Excel / PDF download) is not a screen: links to it are not drawn.
-      s.download = /\bResponse\.ContentType\s*=\s*"(?!text\/html)[^"]+"|Content-Disposition[^\n]*attachment/i.test(f.asp.code);
+      // A page that only sends a file in one branch (?mode=pdf) but otherwise shows a form stays a screen.
+      s.download = /\bResponse\.ContentType\s*=\s*"(?!text\/html)[^"]+"|Content-Disposition[^\n]*attachment/i.test(f.asp.code) && !showsUi(f);
       if (!s.download) screens.set(s.key, s);
       aspScreens.push(s);
     }
@@ -1251,7 +1269,7 @@ const SMCore = (() => {
     const jsFiles = ofExt('js');
     const scriptMemo = new Map();
     function scriptFiles(f) {
-      if (scriptMemo.has(f.path)) return scriptMemo.get(f.path);
+      if (scriptMemo.has(f)) return scriptMemo.get(f);
       const out = [];
       const written = f.asp.code.replace(/""/g, '"').replace(/"\s*&[^&]*&\s*"/g, '');
       for (const src of [f.asp.markup, written]) for (const m of allMatches(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]*\.js)\b/gi, src)) {
@@ -1274,7 +1292,7 @@ const SMCore = (() => {
         }
         if (hit && ext(hit.path) === 'js' && !out.includes(hit)) out.push(hit);
       }
-      scriptMemo.set(f.path, out);
+      scriptMemo.set(f, out);
       return out;
     }
     // .js files linked from only a page or two are that page's own script: every page URL in them counts.
@@ -1335,6 +1353,54 @@ const SMCore = (() => {
         else if (!r.skip) aspUnresolved(l.raw, l.from);
       }
       s.includes = incs.map((i) => i.path);
+    }
+    // Included libraries of Functions / Subs (ChumonData.asp: ret = ret & "<input onclick=...>"): a link
+    // written inside a procedure belongs to the pages that call it. A procedure called by at most
+    // PROC_PAGES pages gives those pages direct transitions; one called by more is a shared header / menu.
+    const PROC_PAGES = 3;
+    const VB_PROC = /^[ \t]*(?:(?:Public|Private)\s+)?(Function|Sub)\s+(\w+)[^\n]*\n[\s\S]*?^[ \t]*End\s+\1\b/gim;
+    const procMemo = new Map(); // include path -> [{name, body}]
+    const procsOfInc = (f) => procMemo.get(f.path) || procMemo.set(f.path,
+      allMatches(VB_PROC, f.asp.code).map((m) => ({ name: m[2].toLowerCase(), body: m[0], inc: f }))).get(f.path);
+    const procLinkMemo = new Map();
+    const procLinks = (p) => {
+      const k = p.inc.path + '|' + p.name;
+      if (!procLinkMemo.has(k)) {
+        const pseudo = { path: p.inc.path, asp: { markup: '', code: p.body } };
+        procLinkMemo.set(k, aspOwnLinks(pseudo, funcsFor(p.inc, [p.inc, ...includeClosure(p.inc)])));
+      }
+      return procLinkMemo.get(k);
+    };
+    // procedures a page runs: called from its own code, then procedures those call (3 levels)
+    function procsRun(f) {
+      const all = includeClosure(f).flatMap(procsOfInc);
+      if (!all.length) return [];
+      const byName = new Map(all.map((p) => [p.name, p]));
+      const out = new Set();
+      let front = [...calledNames(f.asp.code)].map((n) => byName.get(n)).filter(Boolean);
+      for (let d = 0; d < 4 && front.length; d++) {
+        const next = [];
+        for (const p of front) if (!out.has(p)) { out.add(p); for (const n of calledNames(p.body.replace(/^[^\n]*\n/, ''))) if (byName.has(n)) next.push(byName.get(n)); }
+        front = next;
+      }
+      return [...out];
+    }
+    const procUsers = new Map(); // proc -> [screen]
+    for (const s of aspScreens) {
+      if (!screens.has(s.key)) continue;
+      for (const p of procsRun(byLower.get(s.file.toLowerCase()))) {
+        if (!procUsers.has(p)) procUsers.set(p, []);
+        procUsers.get(p).push(s);
+      }
+    }
+    const procOwned = new Set(); // procedures whose links became direct transitions
+    for (const [p, users] of procUsers) {
+      if (users.length > PROC_PAGES) continue;
+      procOwned.add(p);
+      for (const l of procLinks(p)) {
+        const r = resolveLink(l.raw, l.from);
+        if (r.t) for (const s of users) addEdge(s.key, r.t.key, [l.trig]);
+      }
     }
     // Links to sites outside the project: only full URLs written in the page itself (http://host/...),
     // whose path is no file of the project. Shown on the page as "outside the project", never as screens.
@@ -1562,6 +1628,147 @@ const SMCore = (() => {
         if (c) e.cond = c;
       }
     }
+
+    // 5b''. Where each transition is written: a few source lines per transition, shown only when the user
+    // asks ("show the code"). The place naming the target page (down to the window.open / Redirect using
+    // it), then, when that place is inside a function, the line calling that function (up to 3 levels).
+    const SRC_MAX = 5, LINE_MAX = 220, NAV_SPAN = 15;
+    let evidenceForMaster = () => {};
+    const NAV_LINE = /window\.open|\bopen\s*\(|location|\.action\s*=|\.submit\s*\(|Response\.Redirect|Server\.(?:Transfer|Execute)|show(?:Modal|Modeless)Dialog|\.navigate\s*\(|\.Show(?:Dialog)?\b|href\s*=/i;
+    const COMMENT_LINE = /^\s*(?:'|\/\/|rem\s|\/\*|\*)/i;
+    const linesMemo = new Map();
+    const linesOf = (file) => linesMemo.get(file.path) || linesMemo.set(file.path, file.text.split(/\r?\n/)).get(file.path);
+    const lineAt = (text, i) => { let n = 1; for (let k = text.indexOf('\n'); k >= 0 && k < i; k = text.indexOf('\n', k + 1)) n++; return n; };
+    const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // innermost JS function (brace body) or VBScript Function / Sub around position i
+    function srcFnAt(text, i) {
+      let best = null;
+      for (const m of text.matchAll(new RegExp(FN_RE.source, 'gm'))) {
+        if (m.index > i) break;
+        const name = m[1] || m[2] || m[3];
+        if (NOT_FN.has(name.toLowerCase())) continue;
+        let depth = 1, k = m.index + m[0].length;
+        const stop = Math.min(text.length, k + MAX_FN);
+        while (k < stop && depth) { const c = text[k++]; if (c === '{') depth++; else if (c === '}') depth--; }
+        if (k > i) best = { name, start: m.index, end: k };
+      }
+      if (best) return best;
+      for (const m of text.matchAll(VB_PROC)) {
+        if (m.index > i) break;
+        if (m.index + m[0].length > i) return { name: m[2], start: m.index, end: m.index + m[0].length };
+      }
+      return null;
+    }
+    // lines a..b (1-based) of a file, long lines clipped
+    const snip = (file, a, b, marks, role) => {
+      const L = linesOf(file);
+      a = Math.max(1, a); b = Math.min(L.length, b);
+      return { file: file.path, start: a, lines: L.slice(a - 1, b).map((l) => (l.length > LINE_MAX ? l.slice(0, LINE_MAX) + ' …' : l)), marks, role };
+    };
+    function placeSnip(file, i, role) {
+      const L = linesOf(file);
+      const n = lineAt(file.text, i);
+      const fn = srcFnAt(file.text, i);
+      const last = fn ? lineAt(file.text, fn.end) : L.length;
+      let nav = 0;
+      if (role === 'target' && !NAV_LINE.test(L[n - 1])) for (let k = n + 1; k <= Math.min(last, n + NAV_SPAN); k++) if (NAV_LINE.test(L[k - 1] || '') && !COMMENT_LINE.test(L[k - 1]) && !/^\s*<!--/.test(L[k - 1])) { nav = k; break; }
+      return { s: nav ? snip(file, n - 1, nav + 1, [n, nav], role) : snip(file, n - 2, n + 2, [n], role), fn };
+    }
+    function findCall(name, files, skip) {
+      const re = new RegExp('(?<![\\w.$])' + escRe(name) + '\\s*\\(', 'gi');
+      const def = new RegExp('(?:function\\s+|(?:Sub|Function)\\s+)' + escRe(name) + '\\b|\\b' + escRe(name) + '\\s*[:=]\\s*(?:async\\s+)?(?:function|\\()', 'i');
+      for (const file of files) {
+        for (const m of file.text.matchAll(re)) {
+          const L = linesOf(file), n = lineAt(file.text, m.index), line = L[n - 1] || '';
+          if (def.test(line) || COMMENT_LINE.test(line) || skip.has(file.path + ':' + n)) continue;
+          return { file, i: m.index };
+        }
+      }
+      return null;
+    }
+    // files: where the page is written, in search order; extra: other files whose functions it may call
+    function evidence(to, files, extra = []) {
+      const web = to.kind === 'asp' || to.kind === 'aspx';
+      if (web ? !to.file : !to.program) return [];
+      const nameRe = web ? new RegExp('(?<![\\w-])' + escRe(basename(to.file)) + '(?![\\w])', 'gi') : new RegExp('\\b' + escRe(to.program) + '\\b', 'g');
+      const out = [], used = new Set();
+      // "Products/List.aspx" while looking for "Orders/List.aspx": the path in front names another page
+      const otherPage = (text, i, len) => {
+        if (!web) return false;
+        let b = i;
+        while (b > 0 && /[\w~./\\%-]/.test(text[b - 1])) b--;
+        if (b === i) return false;
+        const t = resolveAny(text.slice(b, i + len), files[0].path);
+        return !!t && t.key !== to.key;
+      };
+      const add = (s) => { const k = s.file + ':' + s.marks[0]; if (used.has(k)) return false; for (const m of s.marks) used.add(s.file + ':' + m); out.push(s); return true; };
+      const chain = (fn) => {
+        for (let d = 0; fn && d < 3 && out.length < SRC_MAX; d++) {
+          const c = findCall(fn.name, files, used);
+          if (!c) break;
+          const p = placeSnip(c.file, c.i, 'caller');
+          if (!add(p.s)) break;
+          fn = p.fn;
+        }
+      };
+      for (const file of files) {
+        if (out.length >= SRC_MAX) break;
+        let hits = 0;
+        for (const m of file.text.matchAll(nameRe)) {
+          const L = linesOf(file), n = lineAt(file.text, m.index);
+          if (COMMENT_LINE.test(L[n - 1] || '') || used.has(file.path + ':' + n) || otherPage(file.text, m.index, m[0].length)) continue;
+          const p = placeSnip(file, m.index, 'target');
+          if (!add(p.s)) continue;
+          chain(p.fn);
+          if (++hits >= 2 || out.length >= SRC_MAX) break;
+        }
+      }
+      // functions defined in a .js the page does not visibly link: keep only those the page calls
+      if (!out.length) for (const file of extra) {
+        for (const m of file.text.matchAll(nameRe)) {
+          if (otherPage(file.text, m.index, m[0].length)) continue;
+          const p = placeSnip(file, m.index, 'target');
+          if (!p.fn || !findCall(p.fn.name, files, used)) continue;
+          add(p.s); chain(p.fn);
+          break;
+        }
+        if (out.length) break;
+      }
+      return out;
+    }
+    {
+      const aspFiles = (f) => {
+        const parts = [f, ...includeClosure(f)];
+        const js = [];
+        for (const p of parts) for (const j of scriptFiles(p)) if (!js.includes(j)) js.push(j);
+        return [...parts, ...js];
+      };
+      for (const e of edges.values()) {
+        const from = screens.get(e.from), to = screens.get(e.to);
+        if (!from || !to) continue;
+        try {
+          if (from.kind === 'asp') {
+            const f = byLower.get(from.file.toLowerCase());
+            const files = aspFiles(f);
+            e.src = evidence(to, files, jsFiles.filter((j) => !files.includes(j)));
+          } else if (from.kind === 'aspx') {
+            const pt = pageText.get(from.file);
+            if (pt) e.src = evidence(to, [pt.f, ...(pt.cb ? [pt.cb] : [])]);
+          } else if (from.srcFiles) e.src = evidence(to, from.srcFiles);
+        } catch { /* evidence is optional */ }
+        if (e.src && !e.src.length) delete e.src;
+      }
+      evidenceForMaster = (m) => {
+        const f = byLower.get(m.key.toLowerCase());
+        if (!f) return;
+        const files = f.asp ? aspFiles(f) : [f];
+        m.src = {};
+        for (const k of m.targets) {
+          const to = screens.get(k);
+          try { const s = to && evidence(to, files); if (s && s.length) m.src[k] = s; } catch { /* optional */ }
+        }
+      };
+    }
     // Menus read from a database: ret = ret & "<a href=" & dt_path, where dt_path is a DB value. Which item
     // opens which page is not in the code, so nothing is drawn; such pages are only listed in the load log.
     const dbMenus = [];
@@ -1603,7 +1810,10 @@ const SMCore = (() => {
     for (const f of ofExt('asp', 'inc')) {
       if (!includedSet.has(f.path.toLowerCase())) continue;
       const targets = new Map();
-      for (const l of aspOwnLinks(f, funcsFor(f, [f, ...includeClosure(f)]))) {
+      // procedures already drawn as direct transitions of the pages calling them are left out
+      const owned = procsOfInc(f).filter((p) => procOwned.has(p));
+      const shared = owned.length ? { path: f.path, asp: { markup: f.asp.markup, code: owned.reduce((c, p) => c.replace(p.body, ''), f.asp.code) } } : f;
+      for (const l of aspOwnLinks(shared, funcsFor(f, [f, ...includeClosure(f)]))) {
         const t = resolveLink(l.raw, l.from).t;
         if (!t) continue;
         if (!targets.has(t.key)) targets.set(t.key, []);
@@ -1616,6 +1826,8 @@ const SMCore = (() => {
       for (const [k, list] of targets) triggers[k] = list.some((t) => t.type !== 'other') ? list.filter((t) => t.type !== 'other') : list;
       masters.push({ key: f.path, name: basename(f.path), module: moduleOf(f.path), targets: [...targets.keys()], triggers, users });
     }
+
+    for (const m of masters) evidenceForMaster(m);
 
     // ---- load log diagnostics: structure only, never code or on-screen text ----
     // A line's "shape": identifiers that are not well-known API words become x, strings become "…"

@@ -45,7 +45,7 @@ const SMUI = (() => {
       scrHint: '画面名は自由に直せます。「起点」はツリーの一番上に来る画面（ログイン・メニューなど）です。',
       to: 'ここから行ける画面', opPh: '操作（例：ボタン「登録」）', from: 'ここに来る画面', add: '追加', remove: '削除',
       addPh: '遷移先を選んで追加…', none: 'なし', pickLeft: '左の一覧から画面を選んでください。',
-      viaMaster: () => '共通メニューからも行けます', manual: '手動', outside: 'プロジェクト外', outsideTitle: 'プロジェクト外へのリンク（ページに URL を直接記載）',
+      viaMaster: () => '共通メニューからも行けます', showCode: 'コードを見る', srcTarget: '行き先の画面名が書かれている所', srcCaller: '上の処理を呼び出している所', srcLine: (n) => `${n} 行目`, srcNone: 'コードの場所は見つかりませんでした（手動で追加した遷移など）', menuCode: (n) => `共通部品「${n}」のコード`, manual: '手動', outside: 'プロジェクト外', outsideTitle: 'プロジェクト外へのリンク（ページに URL を直接記載）',
       treeHint: '起点画面から遷移できる画面を階層で表示しています。',
       exportHint: 'AI に渡すのは画面名と直接の遷移だけ。ボタンやリンク、共通メニューは図のノードや大量の線になりません。',
       outLang: '出力の言語', guess: 'AI に業務グループと画面の役割も推測させる', guessHint: '名前を ID に置き換えている場合は使えません（名前がないと推測できないため）。', anon: '名前を ID に置き換える（機密保護）', withDesc: '説明欄も出力する',
@@ -96,7 +96,7 @@ const SMUI = (() => {
       scrHint: '画面名可以随意修改。「起点」是树状图最上层的画面（登录、菜单等）。',
       to: '从这里可以去', opPh: '操作（例：按钮「登录」）', from: '从这些页面进入', add: '添加', remove: '删除',
       addPh: '选择要添加的跳转目标…', none: '无', pickLeft: '请在左边列表里选择画面。',
-      viaMaster: () => '也可以从公共菜单进入', manual: '手动', outside: '项目外', outsideTitle: '项目外链接（页面里直接写死的 URL）',
+      viaMaster: () => '也可以从公共菜单进入', showCode: '查看代码', srcTarget: '写着目标画面文件名的地方', srcCaller: '调用上面这段处理的地方', srcLine: (n) => `第 ${n} 行`, srcNone: '没有找到对应的代码位置（例如手动添加的跳转）', menuCode: (n) => `公共部件「${n}」的代码`, manual: '手动', outside: '项目外', outsideTitle: '项目外链接（页面里直接写死的 URL）',
       treeHint: '从起点画面出发，按层级显示能跳转到的画面。',
       exportHint: '给 AI 的内容只保留页面名称和直接跳转。按钮、链接和公共菜单不会变成图里的节点或满屏连线。',
       outLang: '导出语言', guess: '让 AI 顺便推测业务分组和画面作用', guessHint: '名称换成 ID 时不可用（没有名称就无法推测）。', anon: '把名称换成 ID（保护机密）', withDesc: '附上页面说明',
@@ -545,16 +545,22 @@ const SMUI = (() => {
         }));
       const go = (target) => { selected = target.key; fillList(); fillDetail(); };
       const condNote = (e) => (e.cond?.length ? h('div', { class: 'relation-cond' }, SMReport.condText(e, lang)) : null);
+      // the source lines behind a transition, folded until the user asks for them
+      const codeBox = (src, summary = x.showCode) => h('details', { class: 'src' }, h('summary', {}, summary),
+        ...(src?.length ? src.map((c) => h('div', { class: 'src-block' },
+          h('div', { class: 'src-head' }, (c.role === 'caller' ? '↑ ' + x.srcCaller : x.srcTarget), h('span', { class: 'path' }, `${c.file}  ${x.srcLine(c.marks[0])}`)),
+          h('pre', { class: 'src-code' }, c.lines.map((l, i) => h('span', { class: c.marks.includes(c.start + i) ? 'hit' : '' },
+            h('i', {}, String(c.start + i).padStart(4)), ' ' + l))))) : [h('p', { class: 'muted small' }, x.srcNone)]));
       const sourceCards = ins.length ? ins.map((o) => h('div', { class: 'relation-card' },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
         h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ', SMReport.opText(o.e, lang) || x.manual),
-        condNote(o.e))) : [h('p', { class: 'muted' }, x.none)];
+        condNote(o.e), codeBox(o.e.src))) : [h('p', { class: 'muted' }, x.none)];
       const targetCards = outs.length ? outs.map((o) => h('div', { class: 'relation-card' },
         h('button', { class: 'relation-name', onclick: () => go(o.s) }, scrLabel(o.s)),
         h('div', { class: 'relation-op' }, h('span', { class: 'op-icon' }, opIcon(o.e)), ' ',
           editing ? h('input', { class: 'op', value: SMReport.opText(o.e, lang), placeholder: x.opPh, title: x.opPh,
             oninput: (ev) => { o.e.op = ev.target.value; touch(); } }) : (SMReport.opText(o.e, lang) || x.manual)),
-        condNote(o.e),
+        condNote(o.e), codeBox(o.e.src),
         editing ? h('div', { class: 'relation-actions' },
           h('button', { class: 'x', title: x.remove, onclick: () => { S.edges = S.edges.filter((e) => e !== o.e); touch(); fillList(); fillDetail(); } }, '×')) : null)) : [h('p', { class: 'muted' }, x.none)];
       const extCards = (s.external || []).map((o) => h('div', { class: 'relation-card outside' },
@@ -567,7 +573,8 @@ const SMUI = (() => {
           h('section', {}, h('h4', {}, x.from), ...sourceCards),
           h('section', {}, h('h4', {}, x.to), ...targetCards)),
         extCards.length ? h('section', { class: 'outside-links' }, h('h4', {}, x.outsideTitle), ...extCards) : null,
-        masters.length ? h('p', { class: 'hint' }, '☰ ' + x.viaMaster()) : null,
+        masters.length ? h('div', { class: 'hint' }, '☰ ' + x.viaMaster(),
+          ...masters.filter((m) => m.src?.[s.key]).map((m) => codeBox(m.src[s.key], x.menuCode(m.name)))) : null,
         editing ? h('div', { class: 'row' }, sel, h('button', { onclick: () => {
           if (!sel.value) return;
           S.edges.push({ from: s.key, to: sel.value, auto: false, triggers: [] });
