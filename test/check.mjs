@@ -113,7 +113,15 @@ console.log('no-screen diagnosis checks passed');
   assert.ok(!edge('mitumori_a.asp', 'SetRingiSubWin.asp') && edge('mitumori_a.asp', 'SetChumonSubWinEBS.asp'), "setChumonsaki's button does not reach setRingi's page");
   // load log: a function naming a page with no direct way in, its code and where its name is used
   const op = r.diag.openers.find((x) => x.startsWith('setRingi '));
-  assert.ok(op && /code:\s+12\| +var wkURL = "\/ampd\/workflow\/common\/SetRingiSubWin\.asp/.test(op) && /SetChumonSubWinEBS\.asp:4 .*\r\n\s+code: .*setTimeout\("setRingi/.test(op), 'load log: opener function code and its use');
+  assert.ok(op && /code:\s+\d+\| +var wkURL = "\/ampd\/workflow\/common\/SetRingiSubWin\.asp/.test(op) && /SetChumonSubWinEBS\.asp:4 .*\r\n\s+code: .*setTimeout\("setRingi/.test(op), 'load log: opener function code and its use');
+  // load log source analysis: how the URL variable is built, the page it opens, and the window name that is not a page
+  const ana = r.diag.runtimeNav.find((l) => l.includes("window.open(wkURL, 'SetRingiSubWin', wkIchi"));
+  assert.ok(ana && /\[analysis\] URL wkURL = '' \+ '\/workflow\/chumonsho\/SetChumonSubWinEBS\.asp' \+ '\?ownerFormName=' \+ formName/.test(ana)
+    && /\[analysis\] opens SetChumonSubWinEBS\.asp \(.*chumonsho\/SetChumonSubWinEBS\.asp\)/.test(ana)
+    && /'SetRingiSubWin' is only the browser window name, not a page \(a page SetRingiSubWin\.asp exists, but it is NOT opened here\)/.test(ana), 'load log: window.open analysis');
+  // load log: each transition carries its code; a shared-.js function the page never calls is not shown
+  const el = r.diag.edges.find((l) => l.startsWith('ClassicAsp/cgi-bin64/ampd/workflow/chumonsho/mitumori_a.asp -> ') && l.includes('SetChumonSubWinEBS'));
+  assert.ok(el && /calls the function above: .*mitumori_a\.asp:3/.test(el) && !el.includes('ownerFormName'), 'load log: transition code');
   // a page that sends a PDF in one branch but otherwise writes a form (through an include's Function) stays a screen
   assert.ok(byFile('chumonsho/chumon_pdf.asp') && !r.diag.downloads.some((p) => p.endsWith('chumon_pdf.asp')), 'PDF branch + form: still a screen');
   // a button written inside an include's Function, calling a .js function: a direct transition of the page calling it
