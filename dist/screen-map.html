@@ -1809,6 +1809,16 @@ const SMCore = (() => {
       if (role === 'target' && !NAV_LINE.test(L[n - 1])) for (let k = n + 1; k <= Math.min(last, n + NAV_SPAN); k++) if (NAV_LINE.test(L[k - 1] || '') && !COMMENT_LINE.test(L[k - 1]) && !/^\s*<!--/.test(L[k - 1])) { nav = k; break; }
       return { s: nav ? snip(file, n - 1, nav + 1, [n, nav], role) : snip(file, n - 2, n + 2, [n], role), fn };
     }
+    // the name used anywhere but its own definition line (a call, or a handler passed by name)
+    function fnUsed(name, files) {
+      const re = new RegExp('(?<![\\w$])' + escRe(name) + '(?![\\w$])', 'gi');
+      const def = new RegExp('(?:function\\s+|(?:Sub|Function)\\s+)' + escRe(name) + '\\b|\\b' + escRe(name) + '\\s*[:=]\\s*(?:async\\s+)?(?:function|\\()', 'i');
+      for (const file of files) for (const m of file.text.matchAll(re)) {
+        const line = linesOf(file)[lineAt(file.text, m.index) - 1] || '';
+        if (!def.test(line) && !COMMENT_LINE.test(line)) return true;
+      }
+      return false;
+    }
     function findCall(name, files, skip) {
       const re = new RegExp('(?<![\\w.$])' + escRe(name) + '\\s*\\(', 'gi');
       const def = new RegExp('(?:function\\s+|(?:Sub|Function)\\s+)' + escRe(name) + '\\b|\\b' + escRe(name) + '\\s*[:=]\\s*(?:async\\s+)?(?:function|\\()', 'i');
@@ -1853,6 +1863,7 @@ const SMCore = (() => {
           const L = linesOf(file), n = lineAt(file.text, m.index);
           if (COMMENT_LINE.test(L[n - 1] || '') || used.has(file.path + ':' + n) || otherPage(file.text, m.index, m[0].length)) continue;
           const p = placeSnip(file, m.index, 'target');
+          if (p.fn && !fnUsed(p.fn.name, files)) continue; // a function of a shared .js this page never uses
           if (!add(p.s)) continue;
           chain(p.fn);
           if (++hits >= 2 || out.length >= SRC_MAX) break;
@@ -2081,6 +2092,64 @@ const SMCore = (() => {
       if (l.startsWith('<')) return '<frame src>';
       return '.action =';
     };
+    // Source analysis of window.open(url, name) / location = url / .action = url with a variable: how the
+    // variable is built in the function (url = '…'; url += '…' + x), which page that opens, and that the
+    // 2nd argument of window.open is only a window name (even when a page of that name exists).
+    const pageByStem = new Map([...screens.values()].filter((x) => x.file).map((x) => [stem(x.file).toLowerCase(), x]));
+    function navAnalysis(g, i, hit) {
+      const isOpen = /open\s*\(|Dialog\s*\(/i.test(hit);
+      const after = g.text.slice(i + hit.length);
+      const args = [];
+      if (isOpen) {
+        let depth = 0, cur = '', q = '';
+        for (const c of after.slice(0, 600)) {
+          if (q) { cur += c; if (c === q) q = ''; continue; }
+          if (c === '"' || c === "'" || c === '`') { q = c; cur += c; continue; }
+          if (c === '(' || c === '[' || c === '{') depth++;
+          if (c === ')' || c === ']' || c === '}') { if (depth-- === 0) { args.push(cur); break; } }
+          if (c === ',' && depth === 0) { args.push(cur); cur = ''; continue; }
+          cur += c;
+        }
+      } else args.push((after.match(/^[^;\n]*/) || [''])[0]);
+      const url = (args[0] || '').trim();
+      const v = url.match(/^([A-Za-z_$][\w$]*)$/);
+      const out = [];
+      const fromPath = g.path;
+      const pagesIn = (txt) => [...new Set(aspxTokens(txt))].map((t) => {
+        const hitPage = resolveAny(t, fromPath);
+        return hitPage ? `${basename(t)} (${hitPage.file})` : `${basename(t)} (no such file found)`;
+      });
+      if (v) {
+        const fn = srcFnAt(g.text, i);
+        const from = fn ? fn.start : Math.max(0, i - 3000);
+        const body = g.text.slice(from, i);
+        const re = new RegExp('(?<![\\w$.])' + v[1].replace(/\$/g, '\\$') + '\\s*(\\+?=)(?!=)\\s*([^;\\n]*)', 'g');
+        let pieces = [];
+        for (const a of body.matchAll(re)) {
+          if (a[1] === '=') pieces = [];
+          if (a[2].trim()) pieces.push(a[2].trim());
+        }
+        if (pieces.length) {
+          const built = pieces.join(' + ');
+          const lits = allMatches(/(["'])((?:(?!\1)[^\\\n]|\\.)*)\1/g, built).map((x) => x[2]).join('');
+          const pages = pagesIn(lits);
+          out.push(`URL ${v[1]} = ${built.slice(0, 300)}`);
+          out.push(pages.length ? `opens ${pages.join(', ')}` : 'no page name in how the URL is built (variable / parameter / DB value)');
+        } else out.push(`URL ${v[1]} is not assigned in this function (a parameter or a global value)`);
+      } else if (url) {
+        const pages = pagesIn(url);
+        out.push(`URL = ${url.slice(0, 200)}` + (pages.length ? `  opens ${pages.join(', ')}` : ''));
+      }
+      if (isOpen && args[1] != null) {
+        const w = args[1].trim();
+        const lit = w.match(/^(["'])(.*)\1$/);
+        if (lit) {
+          const same = pageByStem.get(lit[2].toLowerCase());
+          out.push(`2nd argument ${w} is only the browser window name, not a page` + (same ? ` (a page ${basename(same.file)} exists, but it is NOT opened here)` : ''));
+        }
+      }
+      return out.length ? out.map((x) => `\r\n        code: [analysis] ${x}`).join('') : '';
+    }
     function dynamicNav() {
       const lines = [], kinds = {}, perFile = new Map();
       const fnMemo = new Map();
@@ -2105,7 +2174,11 @@ const SMCore = (() => {
               extra = /\.aspx?\b/i.test(body) ? '  [a page name is elsewhere in the function]' : '  [no page name in the function]';
             } else extra = '  [top level of script]';
           }
-          if (n++ < 10 && lines.length < 400) lines.push(`${g.path}:${lineNo(g.text, m.index)}  ${kind}  ${pl.where}${extra}\r\n        ${shape(line, '')}${rawLine(line)}`);
+          if (n++ < 10 && lines.length < 400) {
+            let ana = '';
+            try { ana = navAnalysis(g, m.index, m[0]); } catch { /* analysis is optional */ }
+            lines.push(`${g.path}:${lineNo(g.text, m.index)}  ${kind}  ${pl.where}${extra}\r\n        ${shape(line, '')}${rawLine(line)}${ana}`);
+          }
         }
       }
       return { lines, kinds, perFile };
@@ -2271,8 +2344,22 @@ const SMCore = (() => {
         }
       }
       const kind = new Map([...screens.values()].map((s) => [s.key, s.file]));
-      for (const e of edges.values()) edgeLines.push(`${kind.get(e.from)} -> ${kind.get(e.to)}  [${e.triggers.map((t) => t.type).join(',')}]`);
-      for (const m of masters) edgeLines.push(`(shared ${m.key}, used by ${m.users.length}) -> ${m.targets.map((k) => kind.get(k)).join(', ')}`);
+      // the code behind each transition (the same lines as "show the code" on the page)
+      const srcLines = (src) => (src || []).map((c) => [
+        `    ${c.role === 'caller' ? 'calls the function above' : 'page name written here'}: ${c.file}:${c.marks[0]}`,
+        ...c.lines.map((l, k) => `        code: ${c.marks.includes(c.start + k) ? '>' : ' '}${String(c.start + k).padStart(5)}| ${l.replace(/\t/g, '  ')}`),
+      ].join('\r\n')).join('\r\n');
+      for (const e of edges.values()) {
+        const sl = srcLines(e.src);
+        edgeLines.push(`${kind.get(e.from)} -> ${kind.get(e.to)}  [${e.triggers.map((t) => t.type).join(',')}]` + (sl ? '\r\n' + sl : ''));
+      }
+      for (const m of masters) {
+        edgeLines.push(`(shared ${m.key}, used by ${m.users.length}) -> ${m.targets.map((k) => kind.get(k)).join(', ')}`);
+        for (const k of m.targets) {
+          const sl = srcLines(m.src && m.src[k]);
+          if (sl) edgeLines.push(`  (shared ${basename(m.key)}) -> ${kind.get(k)}\r\n${sl}`);
+        }
+      }
       const unresolvedAt = [...note.unresolvedFrom].map(([raw, froms]) =>
         [raw, ...[...froms].slice(0, 5).map((fr) => where(fr, raw)), ...(froms.size > 5 ? [`    ... ${froms.size - 5} more pages`] : [])].join('\r\n'));
       const refLine = (r) => {
